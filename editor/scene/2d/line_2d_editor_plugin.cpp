@@ -30,57 +30,29 @@
 
 #include "line_2d_editor_plugin.h"
 
+#include "core/object/callable_mp.h"
 #include "editor/editor_undo_redo_manager.h"
+#include "editor/scene/canvas_item_editor_plugin.h"
 
 Node2D *Line2DEditor::_get_node() const {
 	return node;
 }
 
 void Line2DEditor::_set_node(Node *p_line) {
+	CanvasItem *ci_editor_control = CanvasItemEditor::get_singleton()->get_viewport_control();
+
+	if (node) {
+		node->disconnect(SceneStringName(draw), callable_mp(ci_editor_control, &CanvasItem::queue_redraw));
+	}
+
 	node = Object::cast_to<Line2D>(p_line);
+	if (node) {
+		// Update the canvas overlay.
+		node->connect(SceneStringName(draw), callable_mp(ci_editor_control, &CanvasItem::queue_redraw));
+	}
 }
 
 bool Line2DEditor::_is_line() const {
-	return true;
-}
-
-bool Line2DEditor::_supports_angle_lock() const {
-	return true;
-}
-
-bool Line2DEditor::_get_secondary_angle_lock_anchor(int p_polygon, int p_vertex, const Vector<Vector2> *p_vertices, Vector2 &r_anchor) const {
-	if (node->is_closed() || p_polygon != 0 || p_vertex <= 0) {
-		return false;
-	}
-
-	const int n_points = p_vertices ? p_vertices->size() : node->get_point_count();
-	if (p_vertex >= n_points - 1) {
-		return false;
-	}
-
-	const Vector2 offset = _get_offset(p_polygon);
-	if (p_vertices) {
-		r_anchor = (*p_vertices)[p_vertex + 1] + offset;
-		return true;
-	}
-
-	if (_get_point_position(p_polygon, p_vertex + 1, r_anchor)) {
-		r_anchor += offset;
-		return true;
-	}
-
-	return false;
-}
-
-int Line2DEditor::_get_point_count(int p_idx) const {
-	ERR_FAIL_COND_V(p_idx != 0, 0);
-	return node->get_point_count();
-}
-
-bool Line2DEditor::_get_point_position(int p_idx, int p_vertex, Vector2 &r_position) const {
-	ERR_FAIL_COND_V(p_idx != 0, false);
-	ERR_FAIL_INDEX_V(p_vertex, node->get_point_count(), false);
-	r_position = node->get_point_position(p_vertex);
 	return true;
 }
 

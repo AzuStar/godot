@@ -30,6 +30,9 @@
 
 #include "spline_ik_3d.h"
 
+#include "core/object/class_db.h"
+#include "scene/3d/path_3d.h"
+
 bool SplineIK3D::_set(const StringName &p_path, const Variant &p_value) {
 	String path = p_path;
 
@@ -122,6 +125,9 @@ PackedStringArray SplineIK3D::get_configuration_warnings() const {
 void SplineIK3D::set_path_3d(int p_index, const NodePath &p_path_3d) {
 	ERR_FAIL_INDEX(p_index, (int)settings.size());
 	sp_settings[p_index]->path_3d = p_path_3d;
+	if (should_check_node_path() && !p_path_3d.is_empty() && !Object::cast_to<Path3D>(get_node_or_null(p_path_3d))) {
+		WARN_PRINT_ED("Setting: " + itos(p_index) + ": Path3D '" + String(p_path_3d) + "' not found.");
+	}
 	notify_property_list_changed();
 	update_configuration_warnings();
 }
@@ -195,9 +201,7 @@ void SplineIK3D::_init_joints(Skeleton3D *p_skeleton, int p_index) {
 		return;
 	}
 	for (uint32_t i = 0; i < setting->solver_info_list.size(); i++) {
-		if (setting->solver_info_list[i]) {
-			memdelete(setting->solver_info_list[i]);
-		}
+		memdelete(setting->solver_info_list[i]);
 	}
 	setting->solver_info_list.clear();
 	setting->solver_info_list.resize_initialized(setting->joints.size());
