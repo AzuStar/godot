@@ -1,4 +1,26 @@
-# Godot Engine
+# GodotNx
+
+<p align="center">
+  <img src="misc/logo/godotnx/icon.png" width="256" alt="GodotNx logo">
+</p>
+
+GodotNx is NOXRAT's custom build of [Godot Engine](https://godotengine.org),
+based on Godot 4.8-stable. It focuses on C# workflows. Changes from upstream:
+
+- **C# sub-projects:** a Godot project can contain several `Godot.NET.Sdk`
+  projects, for example `res://addons/my_addon/MyAddon.csproj`. Each is built
+  into its own assembly, and only changed projects (and the projects that
+  depend on them) are hot-reloaded. See
+  [modules/mono/README.md](modules/mono/README.md#c-sub-projects).
+- **Safer C# hot reload:** the assembly watcher waits for running builds to
+  finish before reloading, and removing a C# signal handler (`-=`) still works
+  after an assembly reload.
+- **Linux desktop integration:** every window uses the `GodotNx` app ID / WM
+  class, so a desktop entry with `StartupWMClass=GodotNx` matches the editor.
+
+The rest of this file is the upstream Godot Engine README.
+
+## Godot Engine
 
 <p align="center">
   <a href="https://godotengine.org">

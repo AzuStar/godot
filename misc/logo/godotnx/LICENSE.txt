@@ -1,0 +1,9 @@
+GodotNx Logo
+
+Derived from the Godot Engine logo, Copyright (c) 2017 Andrea Calabró,
+licensed under the Creative Commons Attribution 4.0 International license
+(CC BY 4.0 International): https://creativecommons.org/licenses/by/4.0/
+
+Changes: recolored and an "NX" badge added.
+
+This derived work is also licensed under CC BY 4.0 International.
