@@ -16,17 +16,23 @@ namespace GodotTools
             if (what == Node.NotificationWMWindowFocusIn)
             {
                 RestartTimer();
-
-                if (Internal.IsAssembliesReloadingNeeded())
-                {
-                    BuildManager.UpdateLastValidBuildDateTime();
-                    Internal.ReloadAssemblies();
-                }
+                TryReloadAssemblies();
             }
         }
 
         private void TimerTimeout()
         {
+            TryReloadAssemblies();
+        }
+
+        // Reloading while a build is running can load a partially written assembly,
+        // so defer until the build finishes. The timer keeps polling, so the reload
+        // happens on a later tick once the build is done.
+        private static void TryReloadAssemblies()
+        {
+            if (BuildManager.IsBuildInProgress)
+                return;
+
             if (Internal.IsAssembliesReloadingNeeded())
             {
                 BuildManager.UpdateLastValidBuildDateTime();
@@ -37,6 +43,10 @@ namespace GodotTools
         [UsedImplicitly]
         public void RestartTimer()
         {
+            // May be called (e.g. on window focus) before _Ready creates the timer.
+            if (_watchTimer == null)
+                return;
+
             _watchTimer.Stop();
             _watchTimer.Start();
         }

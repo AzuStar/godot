@@ -26,6 +26,13 @@ namespace GodotTools.Build
 
         public static DateTime LastValidBuildDateTime { get; private set; }
 
+        /// <summary>
+        /// True while a build launched through <see cref="BuildManager"/> is still running.
+        /// The output assembly may be partially written during this time, so callers that
+        /// reload assemblies must not do so while this is true.
+        /// </summary>
+        public static bool IsBuildInProgress => _buildInProgress != null;
+
         static BuildManager()
         {
             UpdateLastValidBuildDateTime();
