@@ -47,12 +47,22 @@ namespace gdmono {
 
 #ifdef TOOLS_ENABLED
 struct PluginCallbacks {
-	using FuncLoadProjectAssemblyCallback = bool(GD_CLR_STDCALL *)(const char16_t *, String *);
+	// Loads the assemblies of the C# projects (main project and sub-projects) that are not loaded yet.
+	// Arguments: main project assembly path, Godot project directory, out: loaded main project assembly path.
+	using FuncLoadProjectAssemblyCallback = bool(GD_CLR_STDCALL *)(const char16_t *, const char16_t *, String *);
 	using FuncLoadToolsAssemblyCallback = Object *(GD_CLR_STDCALL *)(const char16_t *, const void **, int32_t);
+	// Unloads the project assemblies pending reload (see PrepareProjectReloadCallback), or all of them.
 	using FuncUnloadProjectPluginCallback = bool(GD_CLR_STDCALL *)();
+	using FuncIsProjectReloadNeededCallback = bool(GD_CLR_STDCALL *)();
+	// Determines which project assemblies must be reloaded. Arguments: full reload, out: is partial reload.
+	using FuncPrepareProjectReloadCallback = bool(GD_CLR_STDCALL *)(bool, bool *);
+	using FuncSkipPendingProjectChangesCallback = void(GD_CLR_STDCALL *)();
 	FuncLoadProjectAssemblyCallback LoadProjectAssemblyCallback = nullptr;
 	FuncLoadToolsAssemblyCallback LoadToolsAssemblyCallback = nullptr;
 	FuncUnloadProjectPluginCallback UnloadProjectPluginCallback = nullptr;
+	FuncIsProjectReloadNeededCallback IsProjectReloadNeededCallback = nullptr;
+	FuncPrepareProjectReloadCallback PrepareProjectReloadCallback = nullptr;
+	FuncSkipPendingProjectChangesCallback SkipPendingProjectChangesCallback = nullptr;
 };
 #endif
 
@@ -141,7 +151,11 @@ public:
 
 #ifdef GD_MONO_HOT_RELOAD
 	void reload_failure();
-	Error reload_project_assemblies();
+	// When reloading only some of the project assemblies (partial reload), unloading failures are not counted
+	// nor reported, as the caller is expected to retry with a full reload.
+	Error reload_project_assemblies(bool p_is_partial = false);
+	bool is_project_reload_needed();
+	bool prepare_project_reload(bool p_full_reload, bool &r_is_partial);
 #endif
 
 	bool should_initialize();

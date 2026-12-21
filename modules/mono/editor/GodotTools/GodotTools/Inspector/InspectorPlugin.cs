@@ -50,7 +50,7 @@ namespace GodotTools.Inspector
                     scriptPath = $"res://{scriptPathSpan}";
                 }
 
-                if (File.GetLastWriteTime(scriptPath) > BuildManager.LastValidBuildDateTime)
+                if (File.GetLastWriteTime(scriptPath) > BuildManager.GetLastValidBuildDateTime(scriptPath))
                 {
                     AddCustomControl(new InspectorOutOfSyncWarning());
                     break;

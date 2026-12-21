@@ -723,10 +723,11 @@ void GDMono::_try_load_project_assembly() {
 		return;
 	}
 
-	// Load the project's main assembly. This doesn't necessarily need to succeed.
-	// The game may not be using .NET at all, or if the project does use .NET and
-	// we're running in the editor, it may just happen to be it wasn't built yet.
-	if (!_load_project_assembly()) {
+	// Load the project's main assembly, as well as the assemblies of its sub-projects.
+	// This doesn't necessarily need to succeed. The game may not be using .NET at all,
+	// or if the project does use .NET and we're running in the editor, it may just
+	// happen to be it wasn't built yet.
+	if (!_load_project_assembly() || project_assembly_path.is_empty()) {
 		if (OS::get_singleton()->is_stdout_verbose()) {
 			print_error(".NET: Failed to load project assembly");
 		}
@@ -769,18 +770,20 @@ bool GDMono::_load_project_assembly() {
 								   .path_join(assembly_name + ".dll");
 	assembly_path = ProjectSettings::get_singleton()->globalize_path(assembly_path);
 
-	if (!FileAccess::exists(assembly_path)) {
-		return false;
-	}
+	// The Godot C# sub-projects are discovered from the project directory.
+	// They are loaded even if the main project assembly doesn't exist.
+	String project_dir = ProjectSettings::get_singleton()->globalize_path("res://");
 
 	String loaded_assembly_path;
-	bool success = plugin_callbacks.LoadProjectAssemblyCallback(assembly_path.utf16().get_data(), &loaded_assembly_path);
+	bool success = plugin_callbacks.LoadProjectAssemblyCallback(assembly_path.utf16().get_data(),
+			project_dir.utf16().get_data(), &loaded_assembly_path);
 
-	if (success) {
+	if (!loaded_assembly_path.is_empty()) {
 		project_assembly_path = loaded_assembly_path.simplify_path();
 		project_assembly_modified_time = FileAccess::get_modified_time(loaded_assembly_path);
 	}
 
+	// Only fails if the main project assembly exists but couldn't be loaded.
 	return success;
 }
 #endif
@@ -799,15 +802,38 @@ void GDMono::reload_failure() {
 		assembly_path = ProjectSettings::get_singleton()->globalize_path(assembly_path);
 		project_assembly_path = assembly_path.simplify_path();
 		project_assembly_modified_time = FileAccess::get_modified_time(assembly_path);
+
+		// Same for the sub-project assemblies, which are tracked on the managed side.
+		get_plugin_callbacks().SkipPendingProjectChangesCallback();
 	}
 }
 
-Error GDMono::reload_project_assemblies() {
+bool GDMono::is_project_reload_needed() {
+	if (!runtime_initialized) {
+		return false;
+	}
+
+	return get_plugin_callbacks().IsProjectReloadNeededCallback();
+}
+
+bool GDMono::prepare_project_reload(bool p_full_reload, bool &r_is_partial) {
+	r_is_partial = false;
+	ERR_FAIL_COND_V(!runtime_initialized, false);
+	return get_plugin_callbacks().PrepareProjectReloadCallback(p_full_reload, &r_is_partial);
+}
+
+Error GDMono::reload_project_assemblies(bool p_is_partial) {
 	ERR_FAIL_COND_V(!runtime_initialized, ERR_BUG);
 
 	finalizing_scripts_domain = true;
 
 	if (!get_plugin_callbacks().UnloadProjectPluginCallback()) {
+		if (p_is_partial) {
+			finalizing_scripts_domain = false;
+			// The caller retries with a full reload.
+			print_verbose(".NET: Failed to unload the assemblies of the changed C# projects. Some other loaded project may still be referencing them.");
+			return ERR_BUSY;
+		}
 		ERR_PRINT_ED(".NET: Failed to unload assemblies. Please check https://github.com/godotengine/godot/issues/78513 for more information.");
 		reload_failure();
 		return FAILED;

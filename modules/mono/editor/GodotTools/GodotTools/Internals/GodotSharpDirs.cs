@@ -186,6 +186,20 @@ namespace GodotTools.Internals
             }
         }
 
+        /// <summary>
+        /// Directory where the Godot C# sub-projects are built (one directory per sub-project).
+        /// Must be kept in sync with Godot.NET.Sdk.
+        /// </summary>
+        public static string ProjectSubProjectsOutputPath
+        {
+            get
+            {
+                if (_projectCsProjPath == null)
+                    DetermineProjectLocation();
+                return Path.Combine(Path.GetDirectoryName(_projectCsProjPath)!, ".godot", "mono", "temp", "projects");
+            }
+        }
+
         public static string LogsDirPathFor(string solution, string configuration)
             => Path.Combine(BuildLogsDirs, $"{solution.Md5Text()}_{configuration}");
 

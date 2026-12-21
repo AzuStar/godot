@@ -597,29 +597,8 @@ bool CSharpLanguage::is_assembly_reloading_needed() {
 		return false;
 	}
 
-	String assembly_path = gdmono->get_project_assembly_path();
-
-	if (!assembly_path.is_empty()) {
-		if (!FileAccess::exists(assembly_path)) {
-			return false; // No assembly to load
-		}
-
-		if (FileAccess::get_modified_time(assembly_path) <= gdmono->get_project_assembly_modified_time()) {
-			return false; // Already up to date
-		}
-	} else {
-		String assembly_name = Path::get_csharp_project_name();
-
-		assembly_path = GodotSharpDirs::get_res_temp_assemblies_dir()
-								.path_join(assembly_name + ".dll");
-		assembly_path = ProjectSettings::get_singleton()->globalize_path(assembly_path);
-
-		if (!FileAccess::exists(assembly_path)) {
-			return false; // No assembly to load
-		}
-	}
-
-	return true;
+	// Checks the assemblies of the main C# project and of the Godot C# sub-projects.
+	return gdmono->is_project_reload_needed();
 }
 
 void CSharpLanguage::reload_assemblies() {
@@ -634,7 +613,28 @@ void CSharpLanguage::reload_assemblies() {
 		return;
 	}
 
-	print_verbose(".NET: Reloading assemblies...");
+	// Only the C# projects whose assemblies changed (and the projects that depend on them) are reloaded.
+	bool is_partial = false;
+	if (!gdmono->prepare_project_reload(false, is_partial)) {
+		return; // Nothing to reload.
+	}
+
+	if (_reload_assemblies(is_partial) != RELOAD_ASSEMBLIES_PARTIAL_UNLOAD_FAILED) {
+		return;
+	}
+
+	// Something in the C# projects that were kept loaded still references the projects being reloaded
+	// (e.g. an editor plugin holding a reference to an object whose script is being reloaded).
+	// Reloading all the C# projects releases those references.
+	print_verbose(".NET: Partial assembly reload failed, retrying with a full reload.");
+
+	if (gdmono->prepare_project_reload(true, is_partial)) {
+		_reload_assemblies(false);
+	}
+}
+
+CSharpLanguage::ReloadAssembliesResult CSharpLanguage::_reload_assemblies(bool p_is_partial) {
+	print_verbose(p_is_partial ? ".NET: Reloading changed assemblies..." : ".NET: Reloading assemblies...");
 
 	// There is no soft reloading with Mono. It's always hard reloading.
 
@@ -644,6 +644,11 @@ void CSharpLanguage::reload_assemblies() {
 		MutexLock lock(script_instances_mutex);
 
 		for (CSharpScript &script : script_list) {
+			// When reloading only some of the assemblies, skip the scripts from the assemblies that are kept loaded.
+			if (!GDMonoCache::managed_callbacks.ScriptManagerBridge_ShouldReloadScript(&script)) {
+				continue;
+			}
+
 			// Do not reload scripts with only non-collectible instances to avoid disrupting event subscriptions and such.
 			bool is_reloadable = script.instances.is_empty();
 			for (Object *obj : script.instances) {
@@ -668,6 +673,12 @@ void CSharpLanguage::reload_assemblies() {
 		MutexLock lock(ManagedCallable::instances_mutex);
 
 		for (ManagedCallable &managed_callable : ManagedCallable::instances) {
+			if (ManagedCallable::instances_pending_reload.has(&managed_callable)) {
+				// Already serialized by a previous reload attempt that failed (e.g. a partial reload),
+				// it will be deserialized once the assemblies are loaded.
+				continue;
+			}
+
 			ERR_CONTINUE(managed_callable.delegate_handle.value == nullptr);
 
 			if (!GDMonoCache::managed_callbacks.GCHandleBridge_GCHandleIsTargetCollectible(managed_callable.delegate_handle)) {
@@ -797,7 +808,8 @@ void CSharpLanguage::reload_assemblies() {
 	}
 
 	// Do domain reload
-	if (gdmono->reload_project_assemblies() != OK) {
+	Error reload_err = gdmono->reload_project_assemblies(p_is_partial);
+	if (reload_err != OK) {
 		// Failed to reload the scripts domain
 		// Make sure to add the scripts back to their owners before returning
 		for (Ref<CSharpScript> &scr : to_reload) {
@@ -833,7 +845,7 @@ void CSharpLanguage::reload_assemblies() {
 			scr->pending_reload_state.clear();
 		}
 
-		return;
+		return reload_err == ERR_BUSY ? RELOAD_ASSEMBLIES_PARTIAL_UNLOAD_FAILED : RELOAD_ASSEMBLIES_FAILED;
 	}
 
 	// Add all script types to script bridge before reloading exports,
@@ -1025,6 +1037,8 @@ void CSharpLanguage::reload_assemblies() {
 		SignalsDock::get_singleton()->update_lists();
 	}
 #endif
+
+	return RELOAD_ASSEMBLIES_OK;
 }
 #endif
 

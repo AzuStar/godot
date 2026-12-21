@@ -22,6 +22,10 @@ namespace GodotTools.Export
 
         private List<string> _tempFolders = new List<string>();
 
+        // Godot C# sub-projects that are not part of the export (not referenced by the main project).
+        private readonly List<string> _unexportedSubProjects = new();
+        private readonly HashSet<string> _reportedUnexportedSubProjects = new();
+
         private static bool ProjectContainsDotNet()
         {
             return File.Exists(GodotSharpDirs.ProjectSlnPath);
@@ -136,7 +140,16 @@ namespace GodotTools.Export
                 throw new InvalidOperationException($"{path} is a C# file but no solution file exists.");
             }
 
-            // TODO: What if the source file is not part of the game's C# project?
+            // Scripts from sub-projects that the main project doesn't reference are not part of the exported
+            // assemblies (e.g. editor plugins), so they won't work in the exported project.
+            string? unexportedSubProject = SubProjects.GetSubProjectContainingFile(_unexportedSubProjects, path);
+            if (unexportedSubProject != null && _reportedUnexportedSubProjects.Add(unexportedSubProject))
+            {
+                GetExportPlatform().AddMessage(EditorExportPlatform.ExportMessageType.Warning, "Export .NET Project",
+                    $"The C# sub-project '{ProjectSettings.LocalizePath(unexportedSubProject)}' is not referenced by the main C# project, " +
+                    $"so it's not exported and its scripts (like '{path}') won't work in the exported project. " +
+                    "This is expected if it only contains editor code. Otherwise, add a <ProjectReference> to it in the main C# project.");
+            }
 
             bool includeScriptsContent = (bool)GetOption("dotnet/include_scripts_content");
 
@@ -304,6 +317,21 @@ namespace GodotTools.Export
                     {
                         throw new NotSupportedException(
                             $"Publish succeeded but project assembly not found at '{assemblyPath}' or '{nativeAotPath}'.");
+                    }
+
+                    if (outputPaths.Count == 1 && File.Exists(assemblyPath))
+                    {
+                        // Find the sub-projects whose assemblies were not published along with the main project.
+                        // NativeAOT links every assembly into a single library, so we can't tell in that case.
+                        _unexportedSubProjects.Clear();
+                        _reportedUnexportedSubProjects.Clear();
+
+                        foreach (string subProject in SubProjects.Find())
+                        {
+                            string subAssemblyName = SubProjects.GetAssemblyName(subProject);
+                            if (!File.Exists(Path.Combine(publishOutputDir, $"{subAssemblyName}.dll")))
+                                _unexportedSubProjects.Add(subProject);
+                        }
                     }
 
                     // For ios simulator builds, skip packaging the build outputs.
@@ -534,6 +562,9 @@ namespace GodotTools.Export
                 Directory.Delete(folder, recursive: true);
             }
             _tempFolders.Clear();
+
+            _unexportedSubProjects.Clear();
+            _reportedUnexportedSubProjects.Clear();
         }
 
         /// <summary>

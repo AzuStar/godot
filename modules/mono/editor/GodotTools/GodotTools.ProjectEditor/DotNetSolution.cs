@@ -75,7 +75,9 @@ EndProject";
             return _projects.Remove(name);
         }
 
-        public void Save()
+        public void Save() => Save(onlyIfChanged: false);
+
+        public void Save(bool onlyIfChanged)
         {
             if (!Directory.Exists(DirectoryPath))
                 throw new FileNotFoundException("The solution directory does not exist.");
@@ -116,6 +118,9 @@ EndProject";
 
             string solutionPath = Path.Combine(DirectoryPath, Name + ".sln");
             string content = string.Format(CultureInfo.InvariantCulture, _solutionTemplate, projectsDecl, slnPlatformsCfg, projPlatformsCfg);
+
+            if (onlyIfChanged && File.Exists(solutionPath) && File.ReadAllText(solutionPath, Encoding.UTF8) == content)
+                return;
 
             File.WriteAllText(solutionPath, content, Encoding.UTF8); // UTF-8 with BOM
         }

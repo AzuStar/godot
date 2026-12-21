@@ -63,7 +63,10 @@ bool ManagedCallable::compare_less(const CallableCustom *p_a, const CallableCust
 }
 
 uint32_t ManagedCallable::hash() const {
-	return GDMonoCache::managed_callbacks.DelegateUtils_DelegateHash(delegate_handle);
+	// The instance ID of the target object remains the same when assemblies are reloaded, unlike the identity
+	// of the managed objects. The managed hash doesn't depend on the identity of the target for the same reason.
+	uint32_t delegate_hash = delegate_handle.value != nullptr ? GDMonoCache::managed_callbacks.DelegateUtils_DelegateHash(delegate_handle) : 0;
+	return hash_murmur3_one_64((uint64_t)object_id, delegate_hash);
 }
 
 String ManagedCallable::get_as_text() const {

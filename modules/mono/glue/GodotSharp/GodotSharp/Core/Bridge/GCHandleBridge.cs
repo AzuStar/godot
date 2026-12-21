@@ -31,7 +31,11 @@ namespace Godot.Bridge
                 if (target is Delegate @delegate)
                     return DelegateUtils.IsDelegateCollectible(@delegate).ToGodotBool();
 
-                return target.GetType().IsCollectible.ToGodotBool();
+                // Keep releasing handles whose target is gone, as before.
+                if (target == null)
+                    return godot_bool.True;
+
+                return ScriptManagerBridge.IsTypePendingReload(target.GetType()).ToGodotBool();
             }
             catch (Exception e)
             {

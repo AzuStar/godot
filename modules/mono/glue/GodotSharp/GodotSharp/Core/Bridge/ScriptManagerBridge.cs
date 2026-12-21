@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -310,7 +311,19 @@ namespace Godot.Bridge
                 if (scriptPathAttr == null)
                     return;
 
-                _pathTypeBiMap.Add(scriptPathAttr.Path, type);
+                if (_pathTypeBiMap.TryGetScriptType(scriptPathAttr.Path, out Type? existingType) &&
+                    existingType != type)
+                {
+                    // This can happen temporarily when a script is moved between C# projects,
+                    // and only one of them has been rebuilt. Keep the type that is already registered.
+                    GD.PushError($"Script path '{scriptPathAttr.Path}' is already used by type " +
+                        $"'{existingType.FullName}' from assembly '{existingType.Assembly.GetName().Name}'. " +
+                        $"Ignoring type '{type.FullName}' from assembly '{type.Assembly.GetName().Name}'.");
+                    return;
+                }
+
+                if (!_pathTypeBiMap.TryAdd(scriptPathAttr.Path, type))
+                    return;
 
                 if (AlcReloadCfg.IsAlcReloadingEnabled)
                 {
@@ -674,6 +687,163 @@ namespace Godot.Bridge
             finally
             {
                 _scriptTypeBiMap.ReadWriteLock.ExitWriteLock();
+            }
+        }
+
+        // Assembly load contexts that are about to be unloaded by an ongoing assembly reload. When null, every
+        // collectible assembly load context is considered to be reloaded (that's the case for full reloads).
+        private static HashSet<AssemblyLoadContext>? _alcsPendingReload;
+
+        /// <summary>
+        /// Sets the assembly load contexts that the ongoing assembly reload is going to unload, so that only the
+        /// scripts, instances and delegates that belong to them are reloaded. Passing <see langword="null"/>
+        /// means that every collectible assembly load context is going to be unloaded.
+        /// </summary>
+        /// <remarks>
+        /// Called from GodotPlugins. The references must be cleared (by passing <see langword="null"/>)
+        /// before waiting for the assembly load contexts to be collected.
+        /// </remarks>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static void SetAssemblyLoadContextsPendingReload(IEnumerable<AssemblyLoadContext>? alcs)
+        {
+            _alcsPendingReload = alcs != null ? new HashSet<AssemblyLoadContext>(alcs) : null;
+        }
+
+        /// <summary>
+        /// Returns <see langword="true"/> if the type must be released for the ongoing assembly reload to succeed,
+        /// meaning that it's collectible and it belongs to (or depends on) an assembly load context pending reload.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static bool IsTypePendingReload(Type type)
+        {
+            if (!type.IsCollectible)
+                return false;
+
+            var alcs = _alcsPendingReload;
+            return alcs == null || IsTypeFromAlcs(type, alcs);
+
+            static bool IsTypeFromAlcs(Type type, HashSet<AssemblyLoadContext> alcs)
+            {
+                if (type.HasElementType)
+                    return IsTypeFromAlcs(type.GetElementType()!, alcs);
+
+                if (type.IsGenericParameter)
+                    return false;
+
+                var alc = AssemblyLoadContext.GetLoadContext(type.Assembly);
+                if (alc != null && alcs.Contains(alc))
+                    return true;
+
+                if (type.IsConstructedGenericType)
+                {
+                    foreach (var typeArg in type.GenericTypeArguments)
+                    {
+                        if (IsTypeFromAlcs(typeArg, alcs))
+                            return true;
+                    }
+                }
+
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Returns <see langword="true"/> if the method must be released for the ongoing assembly reload to succeed.
+        /// </summary>
+        internal static bool IsMethodPendingReload(System.Reflection.MethodInfo method)
+        {
+            if (!method.IsCollectible)
+                return false;
+
+            if (_alcsPendingReload == null)
+                return true;
+
+            var declaringType = method.DeclaringType;
+            if (declaringType != null)
+            {
+                if (IsTypePendingReload(declaringType))
+                    return true;
+            }
+            else
+            {
+                // Global method, check its assembly directly.
+                var alc = AssemblyLoadContext.GetLoadContext(method.Module.Assembly);
+                if (alc != null && _alcsPendingReload.Contains(alc))
+                    return true;
+            }
+
+            if (method.IsGenericMethod)
+            {
+                foreach (var typeArg in method.GetGenericArguments())
+                {
+                    if (IsTypePendingReload(typeArg))
+                        return true;
+                }
+            }
+
+            return false;
+        }
+
+        // Instance IDs of the script instances that were disposed during a partial reload. If the partial reload fails
+        // because some object from a project that was kept loaded still references them, it's retried as a full
+        // reload. In that case, these references can still be serialized as the native objects they belonged to.
+        private static readonly ConditionalWeakTable<GodotObject, StrongBox<ulong>> _detachedInstanceIds = new();
+
+        // True while serializing the state of script instances and delegates for an assembly reload.
+        [ThreadStatic] private static bool _isSerializingForReload;
+
+        internal static bool IsSerializingForReload
+        {
+            get => _isSerializingForReload;
+            set => _isSerializingForReload = value;
+        }
+
+        /// <summary>
+        /// Called when the script instance of the object is being disposed. During partial reloads, it remembers
+        /// the object's instance ID, so it can still be serialized if a full reload has to be done.
+        /// </summary>
+        internal static void OnScriptInstanceDisposing(GodotObject godotObject)
+        {
+            if (_alcsPendingReload == null || godotObject.NativePtr == IntPtr.Zero)
+                return;
+
+            _detachedInstanceIds.AddOrUpdate(godotObject, new StrongBox<ulong>(godotObject.GetInstanceId()));
+        }
+
+        /// <summary>
+        /// While serializing for an assembly reload, returns the native object of a script instance that was
+        /// disposed by a previous partial reload attempt.
+        /// </summary>
+        internal static bool TryGetDetachedNativePtr(GodotObject godotObject, out IntPtr nativePtr)
+        {
+            nativePtr = IntPtr.Zero;
+
+            if (!_isSerializingForReload || !_detachedInstanceIds.TryGetValue(godotObject, out var instanceId))
+                return false;
+
+            nativePtr = NativeFuncs.godotsharp_instance_from_id(instanceId.Value);
+            return nativePtr != IntPtr.Zero;
+        }
+
+        [UnmanagedCallersOnly]
+        internal static godot_bool ShouldReloadScript(IntPtr scriptPtr)
+        {
+            try
+            {
+                if (_alcsPendingReload == null)
+                    return godot_bool.True;
+
+                // Scripts without a type may get one from the assemblies that are going to be loaded.
+                if (!_scriptTypeBiMap.TryGetScriptType(scriptPtr, out Type? scriptType))
+                    return godot_bool.True;
+
+                return IsTypePendingReload(scriptType).ToGodotBool();
+            }
+            catch (Exception e)
+            {
+                ExceptionUtils.LogException(e);
+                return godot_bool.True;
             }
         }
 

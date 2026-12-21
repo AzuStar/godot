@@ -9,3 +9,7 @@
 - C++ side: `CSharpLanguage::is_assembly_reloading_needed()` / `reload_assemblies()` in `modules/mono/csharp_script.cpp`; reload is editor-only.
 - EFS refresh after script load: `CSharpScript` calls `EditorFileSystem::update_file` when singleton exists.
 - History: reload-time EFS update was reverted and re-added with a deferred call (see git log `modules/mono`); check before changing it.
+- C# sub-projects (nested `Godot.NET.Sdk` csproj in `res://`): SDK detects root via `project.godot` (`GodotSubProject`), outputs to `.godot/mono/temp/projects/<Name>/`, writes `godot_subproject.manifest` (Debug only). Editor loads each project assembly in its own ALC (`GodotPlugins/ProjectAssemblyLoader.cs`); partial reload = changed + dependents, filtered via `ScriptManagerBridge.SetAssemblyLoadContextsPendingReload`; C++ retries as full reload when partial unload fails (`CSharpLanguage::_reload_assemblies`). See `modules/mono/README.md`.
+- Nested-project exclusion uses `DefaultItemExcludes` with an item transform; `Remove="@(X->'...**')"` globs silently stop working on large item sets (MSBuild exact-match fast path).
+- `ManagedCallable::hash()` must stay stable across reloads (object_id + method/type name), else `Signal -= Handler` fails after hot reload.
+- Testing: never write to main repo `bin/` (live editor uses `bin/GodotSharp`, and user NuGet cache resolves `Godot.NET.Sdk` from `bin/GodotSharp/Tools/nupkgs`); use isolated HOME/NUGET_PACKAGES/XDG.

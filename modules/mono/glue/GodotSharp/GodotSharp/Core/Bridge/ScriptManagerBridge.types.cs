@@ -79,6 +79,17 @@ public static partial class ScriptManagerBridge
             _typePathMap.TryAdd(scriptType, scriptPath);
         }
 
+        public bool TryAdd(string scriptPath, Type scriptType)
+        {
+            if (!_pathTypeMap.TryAdd(scriptPath, scriptType))
+                return false;
+
+            // Due to partial classes, more than one file can point to the same type, so
+            // there could be duplicate keys in this case. We only add a type as key once.
+            _typePathMap.TryAdd(scriptType, scriptPath);
+            return true;
+        }
+
         public void RemoveByScriptType(Type scriptType)
         {
             foreach (var pair in _pathTypeMap

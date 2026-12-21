@@ -547,6 +547,17 @@ public:
 	bool debug_break_parse(const String &p_file, int p_line, const String &p_error);
 
 #ifdef GD_MONO_HOT_RELOAD
+private:
+	enum ReloadAssembliesResult {
+		RELOAD_ASSEMBLIES_OK,
+		// Unloading the assemblies of a partial reload failed. Retrying with a full reload may succeed.
+		RELOAD_ASSEMBLIES_PARTIAL_UNLOAD_FAILED,
+		RELOAD_ASSEMBLIES_FAILED,
+	};
+
+	ReloadAssembliesResult _reload_assemblies(bool p_is_partial);
+
+public:
 	bool is_assembly_reloading_needed();
 	void reload_assemblies();
 #endif

@@ -221,6 +221,9 @@ namespace Godot.Bridge
             {
                 var godotObject = (GodotObject)GCHandle.FromIntPtr(godotObjectGCHandle).Target;
 
+                if (godotObject != null)
+                    ScriptManagerBridge.OnScriptInstanceDisposing(godotObject);
+
                 if (okIfNull.ToBool())
                     godotObject?.Dispose();
                 else
@@ -310,7 +313,16 @@ namespace Godot.Bridge
                 using var info = GodotSerializationInfo.CreateCopyingBorrowed(
                     *propertiesState, *signalEventsState);
 
-                godotObject.SaveGodotObjectData(info);
+                bool wasSerializingForReload = ScriptManagerBridge.IsSerializingForReload;
+                ScriptManagerBridge.IsSerializingForReload = true;
+                try
+                {
+                    godotObject.SaveGodotObjectData(info);
+                }
+                finally
+                {
+                    ScriptManagerBridge.IsSerializingForReload = wasSerializingForReload;
+                }
             }
             catch (Exception e)
             {

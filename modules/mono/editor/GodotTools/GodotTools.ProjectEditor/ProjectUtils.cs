@@ -68,6 +68,23 @@ namespace GodotTools.ProjectEditor
             EnsureTargetFrameworkMatchesMinimumRequirement(project);
         }
 
+        /// <summary>
+        /// Upgrades a Godot C# sub-project. Unlike the main project, sub-projects are not migrated
+        /// from old project styles, only their Godot.NET.Sdk version and target framework are updated.
+        /// </summary>
+        public static void UpgradeSubProjectIfNeeded(MSBuildProject project)
+        {
+            if (string.IsNullOrEmpty(project.Root.Sdk) ||
+                !project.Root.Sdk.Trim().StartsWith("Godot.NET.Sdk", StringComparison.OrdinalIgnoreCase))
+            {
+                // Using Godot.NET.Sdk some other way (e.g. imports), leave the project alone.
+                return;
+            }
+
+            EnsureGodotSdkIsUpToDate(project);
+            EnsureTargetFrameworkMatchesMinimumRequirement(project);
+        }
+
         private static void MigrateToProjectSdksStyle(MSBuildProject project, string projectName)
         {
             var origRoot = project.Root;

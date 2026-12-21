@@ -53,3 +53,54 @@ When building the NuGet packages, specify `--precision=double` - for example:
 ./modules/mono/build_scripts/build_assemblies.py --godot-output-dir ./bin \
     --push-nupkgs-local ~/MyLocalNugetSource --precision=double
 ```
+
+# C# sub-projects
+
+A Godot project can contain more than one C# project. The C# project at the root
+of the Godot project (`res://<assembly_name>.csproj`) is the main project, as
+before. Any other C# project inside the Godot project directory that uses
+`Godot.NET.Sdk` is a *sub-project*, e.g.:
+
+```xml
+<!-- res://addons/my_addon/MyAddon.csproj -->
+<Project Sdk="Godot.NET.Sdk/4.8.0">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+</Project>
+```
+
+- `Godot.NET.Sdk` finds the Godot project root by looking for `project.godot`
+  above the C# project, so script paths (`res://addons/my_addon/...`) and
+  build outputs (`res://.godot/mono/temp/projects/<ProjectName>/`) are correct.
+- The files of nested C# projects are excluded from the default items of their
+  parent projects (set `GodotExcludeNestedProjects` to `false` to disable it).
+- Each sub-project has its own references (NuGet packages, other projects...).
+  Sub-projects referenced by the main project (`<ProjectReference>`) are part of
+  the exported game. Sub-projects that are not referenced by the main project are
+  only used in the editor (e.g. editor plugins, inspector plugins).
+- The editor builds the main project and every sub-project (through a generated
+  `res://.godot/mono/temp/GodotProjects.sln`), adds the sub-projects to the
+  solution (for IDEs), and keeps their `Godot.NET.Sdk` version up to date.
+- In the editor, each C# project assembly is loaded in its own assembly load
+  context. When assemblies change, only the changed projects and the projects
+  that depend on them are reloaded. If that's not possible (something in a kept
+  project still references the reloaded one, e.g. a shared library caching its
+  types), all the projects are reloaded instead, and that set of projects is
+  fully reloaded directly from then on.
+
+How it works:
+
+- When building the `Debug` configuration, `Godot.NET.Sdk` writes a manifest for
+  each sub-project to `res://.godot/mono/temp/projects/<ProjectName>/godot_subproject.manifest`.
+  `GodotPlugins` (`ProjectAssemblyLoader`) uses the manifests to find the
+  sub-project assemblies, loads them, and tracks their changes for hot-reloading.
+- Assemblies are resolved across load contexts: a project that references another
+  project uses the assembly loaded by that project, and third-party assemblies
+  are shared with the projects it depends on, so types are the same everywhere.
+- For partial reloads, `ScriptManagerBridge.SetAssemblyLoadContextsPendingReload`
+  limits the scripts, instances and delegates that the native side serializes
+  and reloads to those of the load contexts being unloaded.
+- In exported games, the source generators register the scripts of the
+  referenced sub-projects (whose assemblies are marked with
+  `[assembly: AssemblyMetadata("GodotSubProject", "true")]`).

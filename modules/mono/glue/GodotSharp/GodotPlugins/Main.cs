@@ -75,7 +75,7 @@ namespace GodotPlugins
         private static readonly List<AssemblyName> SharedAssemblies = new();
         private static readonly Assembly CoreApiAssembly = typeof(global::Godot.GodotObject).Assembly;
         private static Assembly? _editorApiAssembly;
-        private static PluginLoadContextWrapper? _projectLoadContext;
+        private static ProjectAssemblyLoader? _projectAssemblyLoader;
         private static bool _editorHint = false;
 
         private static readonly AssemblyLoadContext MainLoadContext =
@@ -117,6 +117,9 @@ namespace GodotPlugins
                     LoadProjectAssemblyCallback = &LoadProjectAssembly,
                     LoadToolsAssemblyCallback = &LoadToolsAssembly,
                     UnloadProjectPluginCallback = &UnloadProjectPlugin,
+                    IsProjectReloadNeededCallback = &IsProjectReloadNeeded,
+                    PrepareProjectReloadCallback = &PrepareProjectReload,
+                    SkipPendingProjectChangesCallback = &SkipPendingProjectChanges,
                 };
 
                 *managedCallbacks = ManagedCallbacks.Create();
@@ -133,34 +136,107 @@ namespace GodotPlugins
         [StructLayout(LayoutKind.Sequential)]
         private struct PluginsCallbacks
         {
-            public unsafe delegate* unmanaged<char*, godot_string*, godot_bool> LoadProjectAssemblyCallback;
+            public unsafe delegate* unmanaged<char*, char*, godot_string*, godot_bool> LoadProjectAssemblyCallback;
             public unsafe delegate* unmanaged<char*, IntPtr, int, IntPtr> LoadToolsAssemblyCallback;
             public unsafe delegate* unmanaged<godot_bool> UnloadProjectPluginCallback;
+            public unsafe delegate* unmanaged<godot_bool> IsProjectReloadNeededCallback;
+            public unsafe delegate* unmanaged<godot_bool, godot_bool*, godot_bool> PrepareProjectReloadCallback;
+            public unsafe delegate* unmanaged<void> SkipPendingProjectChangesCallback;
         }
 
+        private static ProjectAssemblyLoader GetProjectAssemblyLoader()
+        {
+            if (_projectAssemblyLoader == null)
+            {
+                var sharedAssemblies = new List<string>();
+
+                foreach (var sharedAssembly in SharedAssemblies)
+                {
+                    string? sharedAssemblyName = sharedAssembly.Name;
+                    if (sharedAssemblyName != null)
+                        sharedAssemblies.Add(sharedAssemblyName);
+                }
+
+                _projectAssemblyLoader = new ProjectAssemblyLoader(sharedAssemblies, MainLoadContext, _editorHint);
+            }
+
+            return _projectAssemblyLoader;
+        }
+
+        /// <summary>
+        /// Loads the assemblies of the C# projects (the main project and its sub-projects) that are not loaded yet.
+        /// </summary>
+        /// <param name="nAssemblyPath">Path to the main project assembly.</param>
+        /// <param name="nProjectDir">Path to the Godot project directory, where sub-projects are looked for.</param>
+        /// <param name="outLoadedAssemblyPath">Path of the loaded main project assembly, empty if it's not loaded.</param>
+        /// <returns>False if the main project assembly exists but could not be loaded.</returns>
         [UnmanagedCallersOnly]
-        private static unsafe godot_bool LoadProjectAssembly(char* nAssemblyPath, godot_string* outLoadedAssemblyPath)
+        private static unsafe godot_bool LoadProjectAssembly(char* nAssemblyPath, char* nProjectDir,
+            godot_string* outLoadedAssemblyPath)
         {
             try
             {
-                if (_projectLoadContext != null)
-                    return godot_bool.True; // Already loaded
-
                 string assemblyPath = new(nAssemblyPath);
+                string? projectDir = nProjectDir != null ? new string(nProjectDir) : null;
 
-                (var projectAssembly, _projectLoadContext) = LoadPlugin(assemblyPath, isCollectible: _editorHint);
+                bool success = GetProjectAssemblyLoader().Load(assemblyPath, projectDir, out string? loadedPath);
 
-                string loadedAssemblyPath = _projectLoadContext.AssemblyLoadedPath ?? assemblyPath;
-                *outLoadedAssemblyPath = Marshaling.ConvertStringToNative(loadedAssemblyPath);
+                *outLoadedAssemblyPath = Marshaling.ConvertStringToNative(loadedPath ?? string.Empty);
 
-                ScriptManagerBridge.LookupScriptsInAssembly(projectAssembly);
-
-                return godot_bool.True;
+                return success.ToGodotBool();
             }
             catch (Exception e)
             {
                 Console.Error.WriteLine(e);
                 return godot_bool.False;
+            }
+        }
+
+        [UnmanagedCallersOnly]
+        private static godot_bool IsProjectReloadNeeded()
+        {
+            try
+            {
+                return (_projectAssemblyLoader?.IsReloadNeeded() ?? false).ToGodotBool();
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine(e);
+                return godot_bool.False;
+            }
+        }
+
+        [UnmanagedCallersOnly]
+        private static unsafe godot_bool PrepareProjectReload(godot_bool fullReload, godot_bool* outIsPartial)
+        {
+            try
+            {
+                *outIsPartial = godot_bool.False;
+
+                if (_projectAssemblyLoader == null)
+                    return godot_bool.False;
+
+                bool result = _projectAssemblyLoader.PrepareReload(fullReload.ToBool(), out bool isPartial);
+                *outIsPartial = isPartial.ToGodotBool();
+                return result.ToGodotBool();
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine(e);
+                return godot_bool.False;
+            }
+        }
+
+        [UnmanagedCallersOnly]
+        private static void SkipPendingProjectChanges()
+        {
+            try
+            {
+                _projectAssemblyLoader?.SkipPendingChanges();
+            }
+            catch (Exception e)
+            {
+                Console.Error.WriteLine(e);
             }
         }
 
@@ -217,77 +293,21 @@ namespace GodotPlugins
                 new AssemblyName(assemblyName), assemblyPath, sharedAssemblies, MainLoadContext, isCollectible);
         }
 
+        /// <summary>
+        /// Unloads the project assemblies that need to be reloaded (determined by PrepareProjectReload),
+        /// or all of them if no reload was prepared.
+        /// </summary>
         [UnmanagedCallersOnly]
         private static godot_bool UnloadProjectPlugin()
         {
             try
             {
-                return UnloadPlugin(ref _projectLoadContext).ToGodotBool();
+                return (_projectAssemblyLoader?.Unload() ?? true).ToGodotBool();
             }
             catch (Exception e)
             {
                 Console.Error.WriteLine(e);
                 return godot_bool.False;
-            }
-        }
-
-        private static bool UnloadPlugin(ref PluginLoadContextWrapper? pluginLoadContext)
-        {
-            try
-            {
-                if (pluginLoadContext == null)
-                    return true;
-
-                if (!pluginLoadContext.IsCollectible)
-                {
-                    Console.Error.WriteLine("Cannot unload a non-collectible assembly load context.");
-                    return false;
-                }
-
-                Console.WriteLine("Unloading assembly load context...");
-
-                pluginLoadContext.Unload();
-
-                int startTimeMs = Environment.TickCount;
-                bool takingTooLong = false;
-
-                while (pluginLoadContext.IsAlive)
-                {
-                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced);
-                    GC.WaitForPendingFinalizers();
-
-                    if (!pluginLoadContext.IsAlive)
-                        break;
-
-                    int elapsedTimeMs = Environment.TickCount - startTimeMs;
-
-                    if (!takingTooLong && elapsedTimeMs >= 200)
-                    {
-                        takingTooLong = true;
-
-                        // TODO: How to log from GodotPlugins? (delegate pointer?)
-                        Console.Error.WriteLine("Assembly unloading is taking longer than expected...");
-                    }
-                    else if (elapsedTimeMs >= 1000)
-                    {
-                        // TODO: How to log from GodotPlugins? (delegate pointer?)
-                        Console.Error.WriteLine(
-                            "Failed to unload assemblies. Possible causes: Strong GC handles, running threads, etc.");
-
-                        return false;
-                    }
-                }
-
-                Console.WriteLine("Assembly load context unloaded successfully.");
-
-                pluginLoadContext = null;
-                return true;
-            }
-            catch (Exception e)
-            {
-                // TODO: How to log exceptions from GodotPlugins? (delegate pointer?)
-                Console.Error.WriteLine(e);
-                return false;
             }
         }
     }

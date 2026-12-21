@@ -12,22 +12,51 @@
     <Configurations>Debug;ExportDebug;ExportRelease</Configurations>
     <Configuration Condition=" '$(Configuration)' == '' ">Debug</Configuration>
 
+    <!--
+    The Godot project directory is the directory that contains 'project.godot'. It is searched for starting
+    from the C# project directory and going up, so C# projects nested inside a Godot project (sub-projects,
+    e.g. 'res://addons/my_addon/MyAddon.csproj') resolve to the same Godot project as the main C# project.
+    If no 'project.godot' is found, the C# project directory is used (e.g. standalone library projects).
+    -->
+    <GodotProjectDir Condition=" '$(GodotProjectDir)' == '' ">$([MSBuild]::GetDirectoryNameOfFileAbove('$(MSBuildProjectDirectory)', 'project.godot'))</GodotProjectDir>
     <GodotProjectDir Condition=" '$(GodotProjectDir)' == '' ">$(MSBuildProjectDirectory)</GodotProjectDir>
     <GodotProjectDir>$([MSBuild]::EnsureTrailingSlash('$(GodotProjectDir)'))</GodotProjectDir>
     <GodotProjectDirBase64 Condition=" $([MSBuild]::VersionGreaterThanOrEquals($(MSBuildAssemblyVersion), '17.3')) ">$([MSBuild]::ConvertToBase64('$(GodotProjectDir)'))</GodotProjectDirBase64>
 
-    <!-- Custom output paths for Godot projects. In brief, 'bin\' and 'obj\' are moved to '$(GodotProjectDir)\.godot\mono\temp\'. -->
-    <BaseOutputPath>$(GodotProjectDir).godot\mono\temp\bin\</BaseOutputPath>
-    <OutputPath>$(GodotProjectDir).godot\mono\temp\bin\$(Configuration)\</OutputPath>
+    <!--
+    A Godot C# sub-project is a C# project inside a Godot project directory, but not at its root.
+    The C# project at the root is the main project: the entry point of the game, which is what gets exported
+    (along with the projects it references). Sub-projects are built into their own assemblies, which the editor
+    loads and hot-reloads independently of each other: only the changed projects (and the projects that
+    depend on them) are reloaded.
+    -->
+    <GodotSubProject Condition=" '$(GodotSubProject)' == '' and '$([MSBuild]::NormalizeDirectory($(MSBuildProjectDirectory)))' != '$([MSBuild]::NormalizeDirectory($(MSBuildProjectDirectory), $(GodotProjectDir)))' and Exists('$(GodotProjectDir)project.godot') ">true</GodotSubProject>
+    <GodotSubProject Condition=" '$(GodotSubProject)' != 'true' ">false</GodotSubProject>
+
+    <!--
+    Custom output paths for Godot projects. In brief, 'bin\' and 'obj\' are moved to '$(GodotProjectDir)\.godot\mono\temp\'.
+    Sub-projects use '$(GodotProjectDir)\.godot\mono\temp\projects\$(MSBuildProjectName)\' instead, so they don't
+    conflict with the main project or with each other.
+    -->
+    <_GodotOutputBaseDir Condition=" '$(GodotSubProject)' == 'true' ">$(GodotProjectDir).godot\mono\temp\projects\$(MSBuildProjectName)\</_GodotOutputBaseDir>
+    <_GodotOutputBaseDir Condition=" '$(GodotSubProject)' != 'true' ">$(GodotProjectDir).godot\mono\temp\</_GodotOutputBaseDir>
+    <BaseOutputPath>$(_GodotOutputBaseDir)bin\</BaseOutputPath>
+    <OutputPath>$(_GodotOutputBaseDir)bin\$(Configuration)\</OutputPath>
     <!--
     Use custom IntermediateOutputPath and BaseIntermediateOutputPath only if it wasn't already set.
     Otherwise the old values may have already been changed by MSBuild which can cause problems with NuGet.
     -->
-    <IntermediateOutputPath Condition=" '$(IntermediateOutputPath)' == '' ">$(GodotProjectDir).godot\mono\temp\obj\$(Configuration)\</IntermediateOutputPath>
-    <BaseIntermediateOutputPath Condition=" '$(BaseIntermediateOutputPath)' == '' ">$(GodotProjectDir).godot\mono\temp\obj\</BaseIntermediateOutputPath>
+    <IntermediateOutputPath Condition=" '$(IntermediateOutputPath)' == '' ">$(_GodotOutputBaseDir)obj\$(Configuration)\</IntermediateOutputPath>
+    <BaseIntermediateOutputPath Condition=" '$(BaseIntermediateOutputPath)' == '' ">$(_GodotOutputBaseDir)obj\</BaseIntermediateOutputPath>
 
     <!-- Do not append the target framework name to the output path. -->
     <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+
+    <!--
+    The editor loads sub-project assemblies as plugins, from their output directory, so their dependencies
+    (e.g. NuGet packages) must be copied there too, like for the main project.
+    -->
+    <EnableDynamicLoading Condition=" '$(EnableDynamicLoading)' == '' and '$(GodotSubProject)' == 'true' ">true</EnableDynamicLoading>
   </PropertyGroup>
 
   <Target Condition=" $([MSBuild]::VersionLessThan($(MSBuildAssemblyVersion), '17.3')) " Name="GodotProjectDir" BeforeTargets="Build">
@@ -37,10 +66,25 @@
     <Error Text="Cannot build from path containing newlines, move your project or update dotnet to the latest version." Condition="$(GodotProjectDir.Contains('%0D'))" /> <!-- \r -->
   </Target>
 
+  <!--
+  Directories containing other C# projects (e.g. Godot C# sub-projects in 'res://addons/') belong to those projects,
+  so their files are excluded from the default items (e.g. 'Compile') of this project.
+  The nested projects must be found before Microsoft.NET.Sdk includes the default items, as they are excluded through
+  'DefaultItemExcludes'. Set 'GodotExcludeNestedProjects' to 'false' in the project file to disable this.
+  -->
+  <ItemGroup Condition=" '$(GodotExcludeNestedProjects)' != 'false' ">
+    <_GodotNestedProject Include="$(MSBuildProjectDirectory)/**/*.csproj" Exclude="$(MSBuildProjectFullPath);$(MSBuildProjectDirectory)/**/.*/**" />
+  </ItemGroup>
+
   <Import Sdk="Microsoft.NET.Sdk" Project="Sdk.props" Condition=" '$(GodotSdkImportsMicrosoftNetSdk)' == 'true' " />
 
   <PropertyGroup>
     <EnableDefaultNoneItems>false</EnableDefaultNoneItems>
+    <!--
+    The item transform is expanded when the default items are evaluated. Unlike 'Remove', the patterns
+    of 'Exclude' are always matched as globs, regardless of the number of items.
+    -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);@(_GodotNestedProject->'%(RootDir)%(Directory)**')</DefaultItemExcludes>
   </PropertyGroup>
 
   <!--

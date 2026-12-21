@@ -5,6 +5,7 @@
     <CompilerVisibleProperty Include="GodotProjectDir" />
     <CompilerVisibleProperty Include="GodotProjectDirBase64" />
     <CompilerVisibleProperty Include="GodotSourceGenerators" />
+    <CompilerVisibleProperty Include="GodotSubProject" />
     <CompilerVisibleProperty Include="IsGodotToolsProject" />
   </ItemGroup>
 </Project>

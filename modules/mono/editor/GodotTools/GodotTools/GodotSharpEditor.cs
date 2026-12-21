@@ -454,6 +454,19 @@ namespace GodotTools
             {
                 GD.PushError(e.ToString());
             }
+
+            try
+            {
+                // Godot C# sub-projects use the same Godot.NET.Sdk as the main project,
+                // and are added to the solution so they are available in IDEs.
+                var subProjects = SubProjects.Find();
+                SubProjects.UpgradeIfNeeded(subProjects);
+                SubProjects.AddMissingToSolution(subProjects, GodotSharpDirs.ProjectSlnPath);
+            }
+            catch (Exception e)
+            {
+                GD.PushError(e.ToString());
+            }
         }
 
         public override void _EnablePlugin()

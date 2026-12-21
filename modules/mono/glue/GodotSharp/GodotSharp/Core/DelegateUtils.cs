@@ -36,7 +36,16 @@ namespace Godot
             try
             {
                 var @delegate = (Delegate?)GCHandle.FromIntPtr(delegateGCHandle).Target;
-                return @delegate?.GetHashCode() ?? 0;
+                if (@delegate == null)
+                    return 0;
+
+                // The hash must not change when assemblies are reloaded. Callables are used as keys of signal
+                // connections, and after a reload the delegate is replaced by an equal one with a new target
+                // instance and a new method handle. 'Delegate.GetHashCode' depends on the target's identity, so
+                // the connection could no longer be found (e.g. 'Signal -= Handler' would fail to disconnect).
+                // Equal delegates have the same method and type, so this is consistent with 'DelegateEquals'.
+                // The native side combines it with the instance ID of the target object.
+                return HashCode.Combine(@delegate.Method.Name, @delegate.GetType().FullName);
             }
             catch (Exception e)
             {
@@ -328,8 +337,17 @@ namespace Godot
 
                 var @delegate = (Delegate)GCHandle.FromIntPtr(delegateGCHandle).Target!;
 
-                return TrySerializeDelegate(@delegate, serializedData)
-                    .ToGodotBool();
+                bool wasSerializingForReload = Bridge.ScriptManagerBridge.IsSerializingForReload;
+                Bridge.ScriptManagerBridge.IsSerializingForReload = true;
+                try
+                {
+                    return TrySerializeDelegate(@delegate, serializedData)
+                        .ToGodotBool();
+                }
+                finally
+                {
+                    Bridge.ScriptManagerBridge.IsSerializingForReload = wasSerializingForReload;
+                }
             }
             catch (Exception e)
             {
@@ -586,10 +604,11 @@ namespace Godot
         }
 
         // Returns true, if unloading the delegate is necessary for assembly unloading to succeed.
-        // This check is not perfect and only intended to prevent things in GodotTools from being reloaded.
+        // This check is not perfect and only intended to prevent things in GodotTools from being reloaded,
+        // as well as things from assembly load contexts that are not part of the ongoing (partial) reload.
         internal static bool IsDelegateCollectible(Delegate @delegate)
         {
-            if (@delegate.GetType().IsCollectible)
+            if (Bridge.ScriptManagerBridge.IsTypePendingReload(@delegate.GetType()))
                 return true;
 
             if (@delegate is MulticastDelegate multicastDelegate)
@@ -606,12 +625,12 @@ namespace Godot
                 }
             }
 
-            if (@delegate.Method.IsCollectible)
+            if (Bridge.ScriptManagerBridge.IsMethodPendingReload(@delegate.Method))
                 return true;
 
             object? target = @delegate.Target;
 
-            if (target is not null && target.GetType().IsCollectible)
+            if (target is not null && Bridge.ScriptManagerBridge.IsTypePendingReload(target.GetType()))
                 return true;
 
             return false;
