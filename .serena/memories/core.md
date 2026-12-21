@@ -1,6 +1,7 @@
 # Core
 
-- Godot Engine fork, C++ engine source. Version metadata in `version.py`: 4.6.3 stable, docs branch 4.6.
+- Godot Engine fork, C++ engine source. Version metadata in `version.py`: 4.8 stable, docs branch 4.8. Merged upstream `4.8-stable` tag (see git history).
+- Read `mem:build/mono` for C#/.NET glue, GodotTools, mono build order, and hot-reload path.
 - Read `mem:architecture/source_map` for major dirs, build order, generated artifacts, and where to start for subsystem work.
 - Read `mem:build/scons` for SCons options, module detection/registration, generated headers, and compile-db/ninja behavior.
 - Read `mem:api/classdb` for native class inheritance/binding/docs conventions (`Object`, `RefCounted`, `Resource`, `Node`, `ClassDB`, `GDCLASS`).
