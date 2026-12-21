@@ -79,6 +79,15 @@
 // This must be a superset of `ignored_types` in bindings_generator.cpp.
 const Vector<String> ignored_types = {};
 
+// Describes a script instance owner for the "[GodotNx] C# GC race" diagnostics.
+static String _gc_race_describe(const Object *p_owner, const Ref<CSharpScript> &p_script) {
+	String script_path = p_script.is_valid() ? p_script->get_path() : String("<no script>");
+	if (!p_owner) {
+		return script_path;
+	}
+	return vformat("'%s' (%s, ID %s)", script_path, p_owner->get_class(), String::num_uint64((uint64_t)p_owner->get_instance_id()));
+}
+
 CSharpLanguage *CSharpLanguage::singleton = nullptr;
 
 GDExtensionInstanceBindingCallbacks CSharpLanguage::_instance_binding_callbacks = {
@@ -654,7 +663,8 @@ CSharpLanguage::ReloadAssembliesResult CSharpLanguage::_reload_assemblies(bool p
 			for (Object *obj : script.instances) {
 				ERR_CONTINUE(!obj->get_script_instance());
 				CSharpInstance *csi = static_cast<CSharpInstance *>(obj->get_script_instance());
-				if (GDMonoCache::managed_callbacks.GCHandleBridge_GCHandleIsTargetCollectible(csi->get_gchandle_intptr())) {
+				// A released handle means the managed object was collected (see CSharpInstance::refcount_incremented()).
+				if (csi->gchandle.is_released() || GDMonoCache::managed_callbacks.GCHandleBridge_GCHandleIsTargetCollectible(csi->get_gchandle_intptr())) {
 					is_reloadable = true;
 					break;
 				}
@@ -767,6 +777,14 @@ CSharpLanguage::ReloadAssembliesResult CSharpLanguage::_reload_assemblies(bool p
 			ERR_CONTINUE(!obj->get_script_instance());
 
 			CSharpInstance *csi = static_cast<CSharpInstance *>(obj->get_script_instance());
+
+			if (csi->gchandle.is_released()) {
+				// The managed object was garbage-collected and got a new reference (e.g. from 'rc_instances' above)
+				// before it was finalized, so there is no state to save. It's recreated with default values.
+				print_line(vformat("[GodotNx] C# GC race: reload skipped saving the state of %s, its C# object was garbage-collected.",
+						_gc_race_describe(obj, scr)));
+				continue;
+			}
 
 			// Call OnBeforeSerialize and save instance info
 
@@ -1266,6 +1284,12 @@ GDExtensionBool CSharpLanguage::_instance_binding_reference_callback(void *p_tok
 
 	CSharpScriptBinding &script_binding = ((RBMap<Object *, CSharpScriptBinding>::Element *)p_binding)->get();
 
+	if (!script_binding.inited) {
+		// Not set up yet, so the owner is not known (null) and no managed object keeps it alive.
+		// Upstream dereferenced the null owner here.
+		return true;
+	}
+
 	RefCounted *rc_owner = Object::cast_to<RefCounted>(script_binding.owner);
 
 #ifdef DEBUG_ENABLED
@@ -1275,10 +1299,6 @@ GDExtensionBool CSharpLanguage::_instance_binding_reference_callback(void *p_tok
 	MonoGCHandleData &gchandle = script_binding.gchandle;
 
 	int refcount = rc_owner->get_reference_count();
-
-	if (!script_binding.inited) {
-		return refcount == 0;
-	}
 
 	if (p_reference) {
 		// Refcount incremented
@@ -1361,9 +1381,13 @@ void *CSharpLanguage::get_instance_binding_with_setup(Object *p_object) {
 }
 
 void *CSharpLanguage::get_existing_instance_binding(Object *p_object) {
-#ifdef DEBUG_ENABLED
-	CRASH_COND(p_object->has_instance_binding(p_object));
-#endif // DEBUG_ENABLED
+	// Must not create the binding: a new binding is not set up (no managed object, null owner) and the
+	// instance binding reference callbacks of RefCounted objects would then run on it.
+	// Upstream created it here; e.g. finalizing the collected C# object of a script instance that was
+	// removed in the meantime (see CSharpInstance::refcount_incremented()) then crashed.
+	if (!p_object->has_instance_binding(get_singleton())) {
+		return nullptr;
+	}
 	return get_instance_binding(p_object);
 }
 
@@ -1927,13 +1951,32 @@ void CSharpInstance::mono_object_disposed(GCHandleIntPtr p_gchandle_to_free) {
 void CSharpInstance::mono_object_disposed_baseref(GCHandleIntPtr p_gchandle_to_free, bool p_is_finalizer, bool &r_delete_owner, bool &r_remove_script_instance) {
 #ifdef DEBUG_ENABLED
 	CRASH_COND(!base_ref_counted);
-	CRASH_COND(gchandle.is_released());
 #endif // DEBUG_ENABLED
+
+	r_delete_owner = false;
+	r_remove_script_instance = false;
+
+	if (p_is_finalizer && !gchandle.is_released() && gchandle.get_intptr() != p_gchandle_to_free) {
+		// The finalized object is not this instance's current managed object: it was garbage-collected,
+		// and a new managed object was created for this instance since (e.g. by an assembly reload).
+		// Only drop the reference the old object held; the current one must be left untouched.
+		print_line(vformat("[GodotNx] C# GC race: stale C# object of %s finalized, dropped the reference it held.",
+				_gc_race_describe(owner, script)));
+		CSharpLanguage::get_singleton()->pre_unsafe_unreference(owner);
+		r_delete_owner = static_cast<RefCounted *>(owner)->unreference();
+		return;
+	}
+
+	// The handle is already released when the owner got a new reference after its managed object was
+	// garbage-collected, but before that object was finalized (see refcount_incremented()). This is the
+	// finalizer of that object: drop its reference and recreate the managed object below.
+	// Upstream crashed here with 'CRASH_COND(gchandle.is_released())' in debug builds.
+	const bool collected_while_referenced = gchandle.is_released();
+	// Described now, '_internal_new_managed()' clears the owner and script if it fails.
+	const String race_description = collected_while_referenced ? _gc_race_describe(owner, script) : String();
 
 	// Must make sure event signals are not left dangling
 	disconnect_event_signals();
-
-	r_remove_script_instance = false;
 
 	if (_unreference_owner_unsafe()) {
 		// Safe to self destruct here with memdelete(owner), but it's deferred to the caller to prevent future mistakes.
@@ -1957,6 +2000,21 @@ void CSharpInstance::mono_object_disposed_baseref(GCHandleIntPtr p_gchandle_to_f
 				r_remove_script_instance = true;
 			}
 		}
+	}
+
+	if (collected_while_referenced) {
+		String outcome;
+		if (r_delete_owner) {
+			outcome = "the owner is no longer referenced and was freed";
+		} else if (r_remove_script_instance) {
+			outcome = "a new C# object could not be created, the script instance was removed";
+		} else if (gchandle.is_released()) {
+			outcome = "the C# object will be recreated by the assembly reload";
+		} else {
+			outcome = "a new C# object was created (C# field values are reset to their defaults)";
+		}
+		print_line(vformat("[GodotNx] C# GC race: finalizer of the collected C# object of %s ran: %s.",
+				race_description, outcome));
 	}
 }
 
@@ -1994,6 +2052,11 @@ void CSharpInstance::refcount_incremented() {
 
 	RefCounted *rc_owner = Object::cast_to<RefCounted>(owner);
 
+	if (gchandle.is_released()) {
+		// The managed object was already found collected (see below), its finalizer will handle it.
+		return;
+	}
+
 	if (rc_owner->get_reference_count() > 1 && gchandle.is_weak()) { // The managed side also holds a reference, hence 1 instead of 0
 		// The reference count was increased after the managed side was the only one referencing our owner.
 		// This means the owner is being referenced again by the unmanaged side,
@@ -2010,7 +2073,12 @@ void CSharpInstance::refcount_incremented() {
 				old_gchandle, &new_gchandle, create_weak);
 
 		if (!target_alive) {
-			return; // Called after the managed side was collected, so nothing to do here
+			// The managed object was garbage-collected, but its finalizer has not run yet (weak handles are cleared
+			// before finalization). It still holds its reference to the owner, which its finalizer will drop.
+			// The handle stays released until then; see mono_object_disposed_baseref() and ~CSharpInstance().
+			WARN_PRINT(vformat("[GodotNx] C# GC race: %s got a new reference after its C# object was garbage-collected, before that object was finalized. The C# object will be recreated without its previous field values.",
+					_gc_race_describe(owner, script)));
+			return;
 		}
 
 		gchandle = MonoGCHandleData(new_gchandle, gdmono::GCHandleType::STRONG_HANDLE);
@@ -2027,7 +2095,7 @@ bool CSharpInstance::refcount_decremented() {
 
 	int refcount = rc_owner->get_reference_count();
 
-	if (refcount == 1 && !gchandle.is_weak()) { // The managed side also holds a reference, hence 1 instead of 0
+	if (refcount == 1 && !gchandle.is_released() && !gchandle.is_weak()) { // The managed side also holds a reference, hence 1 instead of 0
 		// If owner owner is no longer referenced by the unmanaged side,
 		// the managed instance takes responsibility of deleting the owner when GCed.
 
@@ -2135,6 +2203,10 @@ CSharpInstance::~CSharpInstance() {
 	// Must make sure event signals are not left dangling
 	disconnect_event_signals();
 
+	// The handle is released while the owner is still referenced on behalf of the managed object only when
+	// that object was garbage-collected and its finalizer is pending (see refcount_incremented()).
+	const bool collected_while_referenced = gchandle.is_released();
+
 	if (!gchandle.is_released()) {
 		if (!predelete_notified && !ref_dying) {
 			// This destructor is not called from the owners destructor.
@@ -2148,6 +2220,15 @@ CSharpInstance::~CSharpInstance() {
 		}
 
 		gchandle.release(); // Make sure the gchandle is released
+	}
+
+	if (base_ref_counted && !ref_dying && owner && unsafe_referenced && collected_while_referenced) {
+		// The managed object was garbage-collected, but not finalized yet (see refcount_incremented()).
+		// The reference it holds is dropped by its pending finalizer, so it must not be transferred to an
+		// "instance binding" here: that would drop the same reference twice and free the owner too early.
+		print_line(vformat("[GodotNx] C# GC race: script instance of %s removed while its collected C# object awaits finalization, the finalizer will drop its reference.",
+				_gc_race_describe(owner, script)));
+		unsafe_referenced = false;
 	}
 
 	// If not being called from the owner's destructor, and we still hold a reference to the owner
