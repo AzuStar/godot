@@ -105,6 +105,9 @@
 #include <cstdio> // stderr
 #include <cstdlib> // getenv
 
+// Custom build: WM_CLASS / app id shared by all Godot windows on X11 and Wayland.
+#define GODOT_NX_APP_ID "GodotNx"
+
 // ICCCM
 #define WM_NormalState 1L // window normal state
 #define WM_IconicState 3L // window minimized
@@ -5838,30 +5841,10 @@ void DisplayServerX11::_update_context(WindowData &wd) {
 	XClassHint *classHint = XAllocClassHint();
 
 	if (classHint) {
-		CharString name_str;
-		switch (context) {
-			case DisplayServerEnums::CONTEXT_EDITOR:
-				name_str = "Godot_Editor";
-				break;
-			case DisplayServerEnums::CONTEXT_PROJECTMAN:
-				name_str = "Godot_ProjectList";
-				break;
-			case DisplayServerEnums::CONTEXT_ENGINE:
-				name_str = "Godot_Engine";
-				break;
-		}
-
-		CharString class_str;
-		if (context == DisplayServerEnums::CONTEXT_ENGINE) {
-			String config_name = GLOBAL_GET("application/config/name");
-			if (config_name.length() == 0) {
-				class_str = "Godot_Engine";
-			} else {
-				class_str = config_name.utf8();
-			}
-		} else {
-			class_str = "Godot";
-		}
+		// Custom build: WM_CLASS is "GodotNx" for every window, matching
+		// StartupWMClass=GodotNx in the desktop entry.
+		CharString name_str = GODOT_NX_APP_ID;
+		CharString class_str = GODOT_NX_APP_ID;
 
 		classHint->res_class = class_str.ptrw();
 		classHint->res_name = name_str.ptrw();

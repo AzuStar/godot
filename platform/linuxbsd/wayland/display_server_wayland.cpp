@@ -86,30 +86,14 @@
 #define WAYLAND_MAX_FRAME_TIME_US (1'000'000)
 #define WINDOW_READY_TIMEOUT_MS (10'000)
 
+// Custom build: every window reports the same app id so desktop entries
+// (StartupWMClass=GodotNx) and agents can match it on Wayland.
+#define GODOT_NX_APP_ID "GodotNx"
+
 String DisplayServerWayland::_get_app_id_from_context(DisplayServerEnums::Context p_context) {
-	String app_id;
-
-	switch (p_context) {
-		case DisplayServerEnums::CONTEXT_EDITOR: {
-			app_id = "org.godotengine.Editor";
-		} break;
-
-		case DisplayServerEnums::CONTEXT_PROJECTMAN: {
-			app_id = "org.godotengine.ProjectManager";
-		} break;
-
-		case DisplayServerEnums::CONTEXT_ENGINE:
-		default: {
-			String config_name = GLOBAL_GET("application/config/name");
-			if (config_name.length() != 0) {
-				app_id = config_name;
-			} else {
-				app_id = "org.godotengine.Godot";
-			}
-		}
-	}
-
-	return app_id;
+	// Context is intentionally ignored; all windows use the same app id.
+	(void)p_context;
+	return GODOT_NX_APP_ID;
 }
 
 void DisplayServerWayland::_send_window_event(DisplayServerEnums::WindowEvent p_event, DisplayServerEnums::WindowID p_window_id) {
