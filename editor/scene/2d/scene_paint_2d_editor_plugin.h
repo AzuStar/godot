@@ -31,6 +31,7 @@
 #pragma once
 
 #include "editor/plugins/editor_plugin.h"
+#include "editor/scene/edited_node_ref.h"
 
 class Node2D;
 class HBoxContainer;
@@ -95,10 +96,10 @@ class ScenePaint2DEditor : public Control {
 	PopupMenu *advanced_settings_popup = nullptr;
 	Control *custom_overlay = nullptr;
 	Control *viewport = nullptr;
-	HashMap<Node *, Node *> pinned_nodes;
+	HashMap<Node *, EditedNodeRef<Node>> pinned_nodes;
 
-	Node2D *cache_node = nullptr;
-	Node2D *node = nullptr;
+	EditedNodeRef<Node2D> cache_node;
+	EditedNodeRef<Node2D> node;
 	Node2D *instance = nullptr;
 	Node2D *instance_container = nullptr;
 

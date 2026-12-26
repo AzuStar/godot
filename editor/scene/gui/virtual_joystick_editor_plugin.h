@@ -31,6 +31,7 @@
 #pragma once
 
 #include "editor/plugins/editor_plugin.h"
+#include "editor/scene/edited_node_ref.h"
 
 class CanvasItemEditor;
 class VirtualJoystick;
@@ -38,7 +39,7 @@ class VirtualJoystick;
 class VirtualJoystickEditorPlugin : public EditorPlugin {
 	GDCLASS(VirtualJoystickEditorPlugin, EditorPlugin);
 
-	VirtualJoystick *virtual_joystick = nullptr;
+	EditedNodeRef<VirtualJoystick> virtual_joystick;
 
 public:
 	void forward_canvas_draw_over_viewport(Control *p_viewport_control) override;

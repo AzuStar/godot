@@ -32,6 +32,7 @@
 
 #include "editor/docks/editor_dock.h"
 #include "editor/plugins/editor_plugin.h"
+#include "editor/scene/edited_node_ref.h"
 
 class AcceptDialog;
 class Button;
@@ -61,7 +62,7 @@ class ResourcePreloaderEditor : public EditorDock {
 
 	AcceptDialog *dialog = nullptr;
 
-	ResourcePreloader *preloader = nullptr;
+	EditedNodeRef<ResourcePreloader> preloader;
 
 	void _load_pressed();
 	void _files_load_request(const Vector<String> &p_paths);

@@ -31,6 +31,7 @@
 #pragma once
 
 #include "editor/plugins/editor_plugin.h"
+#include "editor/scene/edited_node_ref.h"
 #include "scene/gui/margin_container.h"
 
 class CanvasItemEditor;
@@ -38,7 +39,7 @@ class CanvasItemEditor;
 class MarginContainerEditorPlugin : public EditorPlugin {
 	GDCLASS(MarginContainerEditorPlugin, EditorPlugin);
 
-	MarginContainer *margin_container = nullptr;
+	EditedNodeRef<MarginContainer> margin_container;
 
 public:
 	void forward_canvas_draw_over_viewport(Control *p_viewport_control) override;
