@@ -7,6 +7,11 @@ Minimum after C++ edits:
 - Run focused build: `./.venv/bin/python -m SCons platform=linuxbsd target=editor tests=yes` or narrower target if user/project context gives one.
 - Run focused test binary command after build: `bin/godot.linuxbsd.editor*.x86_64 --test` with doctest filter for touched area when possible.
 
+After every finished task (GodotNx fork rule):
+- Commit the task, then bump the fork version in its own commit.
+- Fork version = `build` in `version.py`, `nx<N>`, N = number of addons in the numbered README.md list. New addon: add it to that list and raise N. Result: `v4.8.stable.mono.nx4`.
+- Keep `status`/`module_config` untouched: they are part of `GODOT_VERSION_FULL_CONFIG` (export template folder, NuGet version).
+
 When API exposed to scripts changes:
 - Update matching `doc/classes/<Class>.xml`.
 - Validate XML with `python3 misc/scripts/validate_xml.py doc/classes/<Class>.xml`.

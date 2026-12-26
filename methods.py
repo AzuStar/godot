@@ -133,13 +133,13 @@ def add_module_version_string(self, s):
 
 
 def get_version_info(module_version_string="", silent=False):
-    build_name = "custom_build"
+    import version
+
+    build_name = str(version.build)
     if os.getenv("BUILD_NAME") is not None:
         build_name = str(os.getenv("BUILD_NAME"))
         if not silent:
             print_info(f"Using custom build name: '{build_name}'.")
-
-    import version
 
     version_info = {
         "short_name": str(version.short_name),

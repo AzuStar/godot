@@ -5,18 +5,25 @@
 </p>
 
 GodotNx is NOXRAT's custom build of [Godot Engine](https://godotengine.org),
-based on Godot 4.8-stable. It focuses on C# workflows. Changes from upstream:
+based on Godot 4.8-stable. It focuses on C# workflows.
 
-- **C# sub-projects:** a Godot project can contain several `Godot.NET.Sdk`
-  projects, for example `res://addons/my_addon/MyAddon.csproj`. Each is built
-  into its own assembly, and only changed projects (and the projects that
-  depend on them) are hot-reloaded. See
-  [modules/mono/README.md](modules/mono/README.md#c-sub-projects).
-- **Safer C# hot reload:** the assembly watcher waits for running builds to
-  finish before reloading, and removing a C# signal handler (`-=`) still works
-  after an assembly reload.
-- **Linux desktop integration:** every window uses the `GodotNx` app ID / WM
-  class, so a desktop entry with `StartupWMClass=GodotNx` matches the editor.
+The version ends in `nxN`, where `N` is the number of addons in the list below,
+for example `v4.8.stable.mono.nx4`. It is set by `build` in
+[version.py](version.py). Addons on top of upstream:
+
+1. **C# sub-projects:** a Godot project can contain several `Godot.NET.Sdk`
+   projects, for example `res://addons/my_addon/MyAddon.csproj`. Each is built
+   into its own assembly, and only changed projects (and the projects that
+   depend on them) are hot-reloaded. See
+   [modules/mono/README.md](modules/mono/README.md#c-sub-projects).
+2. **Safer C# hot reload:** the assembly watcher waits for running builds to
+   finish before reloading, and removing a C# signal handler (`-=`) still works
+   after an assembly reload.
+3. **Linux desktop integration:** every window uses the `GodotNx` app ID / WM
+   class, so a desktop entry with `StartupWMClass=GodotNx` matches the editor.
+4. **C# GC race fix:** the editor no longer crashes with `Handle is not
+   initialized` when the .NET garbage collector runs during an assembly reload
+   ([godotengine/godot#83762](https://github.com/godotengine/godot/issues/83762)).
 
 The rest of this file is the upstream Godot Engine README.
 
