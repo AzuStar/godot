@@ -31,6 +31,7 @@
 #pragma once
 
 #include "editor/plugins/editor_plugin.h"
+#include "editor/scene/edited_node_ref.h"
 #include "scene/2d/sprite_2d.h"
 #include "scene/gui/spin_box.h"
 
@@ -57,7 +58,7 @@ class Sprite2DEditor : public Control {
 
 	Menu selected_menu_item;
 
-	Sprite2D *node = nullptr;
+	EditedNodeRef<Sprite2D> node;
 
 	MenuButton *options = nullptr;
 	Button *resize_region_rect = nullptr;

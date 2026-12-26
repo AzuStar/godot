@@ -32,6 +32,7 @@
 
 #include "editor/plugins/editor_plugin.h"
 #include "editor/scene/3d/node_3d_editor_gizmos.h"
+#include "editor/scene/edited_node_ref.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/3d/path_3d.h"
 
@@ -137,7 +138,7 @@ class Path3DEditorPlugin : public EditorPlugin {
 		ACTION_CLOSE
 	};
 
-	Path3D *path = nullptr;
+	EditedNodeRef<Path3D> path;
 
 	void _update_theme();
 	void _update_toolbar();

@@ -31,6 +31,7 @@
 #pragma once
 
 #include "editor/plugins/editor_plugin.h"
+#include "editor/scene/edited_node_ref.h"
 
 class Camera2D;
 class Label;
@@ -63,7 +64,7 @@ class Camera2DEditor : public Control {
 	Rect2 drag_revert;
 	Vector2 center_drag_point;
 
-	Camera2D *selected_camera = nullptr;
+	EditedNodeRef<Camera2D> selected_camera;
 
 	friend class Camera2DEditorPlugin;
 	MenuButton *options = nullptr;

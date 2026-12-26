@@ -31,6 +31,7 @@
 #pragma once
 
 #include "editor/plugins/editor_plugin.h"
+#include "editor/scene/edited_node_ref.h"
 #include "scene/2d/path_2d.h"
 #include "scene/gui/box_container.h"
 
@@ -45,7 +46,7 @@ class Path2DEditor : public HBoxContainer {
 
 	CanvasItemEditor *canvas_item_editor = nullptr;
 	Panel *panel = nullptr;
-	Path2D *node = nullptr;
+	EditedNodeRef<Path2D> node;
 
 	enum Mode {
 		MODE_CREATE,

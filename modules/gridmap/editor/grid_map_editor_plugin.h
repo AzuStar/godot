@@ -34,6 +34,7 @@
 
 #include "editor/docks/editor_dock.h"
 #include "editor/plugins/editor_plugin.h"
+#include "editor/scene/edited_node_ref.h"
 #include "scene/gui/box_container.h"
 
 class BaseButton;
@@ -118,7 +119,7 @@ class GridMapEditor : public EditorDock {
 
 	LocalVector<SetItem> set_items;
 
-	GridMap *node = nullptr;
+	EditedNodeRef<GridMap> node;
 	Ref<MeshLibrary> mesh_library = nullptr;
 
 	Transform3D grid_xform;
