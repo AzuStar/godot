@@ -81,6 +81,16 @@ class AbstractPolygon2DEditor : public HBoxContainer {
 	PosVertex edge_point; // adding an edge point?
 	Vector2 original_mouse_pos;
 
+	// Angle lock: positions closest to the mouse where the moved (or next added)
+	// point has to be for the segments to its neighbors to be at a multiple of the
+	// angle lock step. Only a visual aid, points are never moved to these positions.
+	struct AngleLockDot {
+		Vector2 position; // Local to the edited node.
+		Color color;
+	};
+
+	Vector<AngleLockDot> angle_lock_dots;
+
 	Vector<Vector2> pre_move_edit;
 	Vector<Vector2> wip;
 	bool wip_active = false;
@@ -127,10 +137,14 @@ protected:
 
 	bool _is_empty() const;
 
+	void _update_angle_lock_dots(const Vector2 &p_viewport_point, const Vertex &p_vertex);
+
 	virtual Node2D *_get_node() const = 0;
 	virtual void _set_node(Node *p_polygon) = 0;
 
 	virtual bool _is_line() const;
+	virtual bool _is_loop() const;
+	virtual bool _supports_angle_lock() const;
 	virtual bool _has_uv() const;
 	virtual int _get_polygon_count() const;
 	virtual Vector2 _get_offset(int p_idx) const;

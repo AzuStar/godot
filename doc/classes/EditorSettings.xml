@@ -722,6 +722,9 @@
 		<member name="editors/panning/zoom_style" type="int" setter="" getter="">
 			The mouse cursor movement direction to use when drag-zooming in any editor (except 3D scene editor) by moving the mouse. This does not affect zooming with the mouse wheel.
 		</member>
+		<member name="editors/polygon_editor/angle_lock_dot_opacity" type="float" setter="" getter="">
+			The opacity of the dots displayed by the 2D editor's [b]Use Angle Lock[/b] option while adding or moving [Line2D] points. The dots are the positions closest to the mouse where the segment to the previous point (green), to the next point (red), or to both (gold) is at a multiple of the angle lock step. [code]0.0[/code] is fully transparent, [code]1.0[/code] is fully opaque.
+		</member>
 		<member name="editors/polygon_editor/auto_bake_delay" type="float" setter="" getter="">
 			The delay in seconds until more complex and performance costly polygon editors commit their outlines, e.g. the 2D navigation polygon editor rebakes the navigation mesh polygons. A negative value stops the auto bake.
 		</member>

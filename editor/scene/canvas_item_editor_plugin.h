@@ -99,6 +99,7 @@ private:
 		SNAP_USE_GUIDES,
 		SNAP_USE_ROTATION,
 		SNAP_USE_SCALE,
+		SNAP_USE_ANGLE_LOCK,
 		SNAP_RELATIVE,
 		SNAP_CONFIGURE,
 		SNAP_USE_PIXEL,
@@ -184,6 +185,10 @@ private:
 
 	// Default is defined in `clear()`.
 	Vector2i primary_grid_step;
+
+	// Saved per project, see `clear()`.
+	bool use_angle_lock = false;
+	real_t angle_lock_step = 0.0;
 
 	Color selection_rectangle_color;
 	Color locked_selection_rectangle_color;
@@ -482,6 +487,9 @@ public:
 	void update_viewport();
 
 	Ref<CanvasItemManipulator> get_canvas_item_manipulator() { return ci_manipulator; }
+
+	bool is_angle_lock_enabled() const { return use_angle_lock && angle_lock_step > (real_t)CMP_EPSILON; }
+	real_t get_angle_lock_step() const { return angle_lock_step; }
 	CanvasItemManipulator::Tool get_current_tool() { return ci_manipulator->get_tool(); }
 	void set_current_tool(CanvasItemManipulator::Tool p_tool);
 

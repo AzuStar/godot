@@ -43,6 +43,77 @@
 #include "scene/gui/dialogs.h"
 #include "scene/main/scene_tree.h"
 
+namespace {
+
+constexpr real_t ANGLE_LOCK_DOT_RADIUS = 5.0;
+
+// Direction at `p_angle`, without the rounding noise that would turn axis-aligned segments into slightly tilted ones.
+Vector2 get_angle_lock_direction(real_t p_angle) {
+	Vector2 direction = Vector2::from_angle(p_angle);
+	if (Math::is_zero_approx(direction.x)) {
+		direction = Vector2(0, SIGN(direction.y));
+	} else if (Math::is_zero_approx(direction.y)) {
+		direction = Vector2(SIGN(direction.x), 0);
+	}
+	return direction;
+}
+
+// Projects a point on the closest ray that starts at the anchor and is at a multiple of the step.
+bool project_to_angle_lock(const Vector2 &p_point, const Vector2 &p_anchor, real_t p_step, Vector2 &r_projected) {
+	const Vector2 delta = p_point - p_anchor;
+	if (delta.is_zero_approx()) {
+		return false;
+	}
+
+	const Vector2 direction = get_angle_lock_direction(Math::snapped(delta.angle(), p_step));
+	const real_t distance = delta.dot(direction);
+	if (distance <= (real_t)CMP_EPSILON) {
+		return false;
+	}
+
+	r_projected = p_anchor + direction * distance;
+	return true;
+}
+
+// Finds the closest position that is at a multiple of the step from both anchors.
+bool find_angle_lock_intersection(const Vector2 &p_point, const Vector2 &p_begin, const Vector2 &p_end, real_t p_step, Vector2 &r_intersection) {
+	const real_t begin_angle = Math::snapped((p_point - p_begin).angle(), p_step);
+	const real_t end_angle = Math::snapped((p_point - p_end).angle(), p_step);
+
+	bool found = false;
+	for (int i = -1; i <= 1; i++) {
+		const Vector2 begin_direction = get_angle_lock_direction(begin_angle + p_step * i);
+
+		for (int j = -1; j <= 1; j++) {
+			const Vector2 end_direction = get_angle_lock_direction(end_angle + p_step * j);
+
+			Vector2 candidate;
+			if (Math::is_zero_approx(begin_direction.cross(end_direction))) {
+				// Parallel rays only meet if both anchors are on the same line.
+				if (!Math::is_zero_approx((p_end - p_begin).normalized().cross(begin_direction))) {
+					continue;
+				}
+				candidate = p_begin + begin_direction * (p_point - p_begin).dot(begin_direction);
+			} else if (!Geometry2D::line_intersects_line(p_begin, begin_direction, p_end, end_direction, candidate)) {
+				continue;
+			}
+
+			// The candidate must be in front of both anchors, and not on top of them.
+			if ((candidate - p_begin).dot(begin_direction) <= (real_t)CMP_EPSILON || (candidate - p_end).dot(end_direction) <= (real_t)CMP_EPSILON) {
+				continue;
+			}
+
+			if (!found || candidate.distance_squared_to(p_point) < r_intersection.distance_squared_to(p_point)) {
+				r_intersection = candidate;
+				found = true;
+			}
+		}
+	}
+	return found;
+}
+
+} // namespace
+
 bool AbstractPolygon2DEditor::Vertex::operator==(const AbstractPolygon2DEditor::Vertex &p_vertex) const {
 	return polygon == p_vertex.polygon && vertex == p_vertex.vertex;
 }
@@ -74,6 +145,14 @@ bool AbstractPolygon2DEditor::_is_empty() const {
 }
 
 bool AbstractPolygon2DEditor::_is_line() const {
+	return false;
+}
+
+bool AbstractPolygon2DEditor::_is_loop() const {
+	return !_is_line();
+}
+
+bool AbstractPolygon2DEditor::_supports_angle_lock() const {
 	return false;
 }
 
@@ -168,6 +247,8 @@ Vector2 AbstractPolygon2DEditor::_get_geometric_center() const {
 }
 
 void AbstractPolygon2DEditor::_menu_option(int p_option) {
+	angle_lock_dots.clear();
+
 	switch (p_option) {
 		case MODE_CREATE: {
 			mode = MODE_CREATE;
@@ -361,8 +442,56 @@ bool AbstractPolygon2DEditor::_commit_drag() {
 
 void AbstractPolygon2DEditor::_cancel_drag() {
 	edited_point = PosVertex();
+	angle_lock_dots.clear();
 	_set_polygon(0, pre_move_edit);
 	canvas_item_editor->update_viewport();
+}
+
+// The vertex may be one past the last one, for a point that is about to be added.
+void AbstractPolygon2DEditor::_update_angle_lock_dots(const Vector2 &p_viewport_point, const Vertex &p_vertex) {
+	angle_lock_dots.clear();
+
+	if (!_supports_angle_lock() || !canvas_item_editor->is_angle_lock_enabled()) {
+		return;
+	}
+
+	const Vector<Vector2> vertices = _get_polygon(p_vertex.polygon);
+	const Vector2 offset = _get_offset(p_vertex.polygon);
+	const real_t step = canvas_item_editor->get_angle_lock_step();
+	const Transform2D xform = canvas_item_editor->get_canvas_transform() * _get_node()->get_screen_transform();
+	const Vector2 mouse = xform.affine_inverse().xform(p_viewport_point);
+
+	const int n_points = MAX(vertices.size(), p_vertex.vertex + 1);
+	int begin = p_vertex.vertex - 1;
+	int end = p_vertex.vertex + 1;
+	if (_is_loop() && n_points > 2) {
+		begin = Math::posmod(begin, n_points);
+		end = Math::posmod(end, n_points);
+	}
+
+	Vector2 begin_position;
+	Vector2 end_position;
+	const bool has_begin = begin >= 0 && project_to_angle_lock(mouse, vertices[begin] + offset, step, begin_position);
+	const bool has_end = end < n_points && project_to_angle_lock(mouse, vertices[end] + offset, step, end_position);
+
+	if (has_begin && has_end) {
+		// Use a single dot if both dots would be on top of the position that is correct for both segments.
+		const real_t merge_distance = ANGLE_LOCK_DOT_RADIUS * EDSCALE;
+		Vector2 intersection;
+		if (find_angle_lock_intersection(mouse, vertices[begin] + offset, vertices[end] + offset, step, intersection) &&
+				xform.xform(begin_position).distance_to(xform.xform(intersection)) < merge_distance &&
+				xform.xform(end_position).distance_to(xform.xform(intersection)) < merge_distance) {
+			angle_lock_dots.push_back({ intersection, Color(1, 0.78, 0.1) });
+			return;
+		}
+	}
+
+	if (has_begin) {
+		angle_lock_dots.push_back({ begin_position, Color(0.2, 0.95, 0.3) });
+	}
+	if (has_end) {
+		angle_lock_dots.push_back({ end_position, Color(1, 0.15, 0.2) });
+	}
 }
 
 bool AbstractPolygon2DEditor::forward_gui_input(const Ref<InputEvent> &p_event) {
@@ -459,6 +588,8 @@ bool AbstractPolygon2DEditor::forward_gui_input(const Ref<InputEvent> &p_event) 
 						}
 
 						edited_point = PosVertex();
+						angle_lock_dots.clear();
+						canvas_item_editor->update_viewport();
 						return true;
 					}
 				}
@@ -492,6 +623,7 @@ bool AbstractPolygon2DEditor::forward_gui_input(const Ref<InputEvent> &p_event) 
 					// for lines, we don't have a wip mode, and we can undo each single add point.
 					Vector<Vector2> vertices = _get_polygon(0);
 					vertices.push_back(cpoint);
+					angle_lock_dots.clear();
 					undo_redo->create_action(TTR("Insert Point"));
 					_action_set_polygon(0, vertices);
 					_commit_action();
@@ -597,6 +729,7 @@ bool AbstractPolygon2DEditor::forward_gui_input(const Ref<InputEvent> &p_event) 
 			}
 
 			edited_point = PosVertex(edited_point, cpoint);
+			_update_angle_lock_dots(gpoint, edited_point);
 
 			if (!wip_active) {
 				Vector<Vector2> vertices = _get_polygon(edited_point.polygon);
@@ -627,6 +760,17 @@ bool AbstractPolygon2DEditor::forward_gui_input(const Ref<InputEvent> &p_event) 
 
 			if (!edge_hover && edge_point.valid()) {
 				edge_point = PosVertex();
+				canvas_item_editor->update_viewport();
+			}
+
+			if (_supports_angle_lock() && canvas_item_editor->is_angle_lock_enabled()) {
+				// Preview the dots for the point that would be added by clicking.
+				if (mode == MODE_CREATE && !hover_point.valid() && !edge_point.valid()) {
+					const Vector<Vector2> vertices = _get_polygon(0);
+					_update_angle_lock_dots(gpoint, Vertex(0, vertices.size()));
+				} else {
+					angle_lock_dots.clear();
+				}
 				canvas_item_editor->update_viewport();
 			}
 		}
@@ -790,6 +934,15 @@ void AbstractPolygon2DEditor::forward_canvas_draw_over_viewport(Control *p_overl
 		Ref<Texture2D> add_handle = get_editor_theme_icon(SNAME("EditorHandleAdd"));
 		p_overlay->draw_texture(add_handle, edge_point.pos - add_handle->get_size() * 0.5);
 	}
+
+	if (_supports_angle_lock() && canvas_item_editor->is_angle_lock_enabled()) {
+		const float opacity = EDITOR_GET("editors/polygon_editor/angle_lock_dot_opacity");
+		for (const AngleLockDot &dot : angle_lock_dots) {
+			const Vector2 point = xform.xform(dot.position);
+			p_overlay->draw_circle(point, ANGLE_LOCK_DOT_RADIUS * EDSCALE, Color(dot.color, opacity), true, -1.0, true);
+			p_overlay->draw_arc(point, ANGLE_LOCK_DOT_RADIUS * EDSCALE, 0, Math::TAU, 24, Color(0, 0, 0, opacity), Math::round(EDSCALE), true);
+		}
+	}
 }
 
 void AbstractPolygon2DEditor::set_edit_origin_and_center(bool p_enabled) {
@@ -803,6 +956,8 @@ void AbstractPolygon2DEditor::edit(Node *p_polygon) {
 	if (!canvas_item_editor) {
 		canvas_item_editor = CanvasItemEditor::get_singleton();
 	}
+
+	angle_lock_dots.clear();
 
 	if (p_polygon) {
 		_set_node(p_polygon);
@@ -847,6 +1002,7 @@ void AbstractPolygon2DEditor::remove_point(const Vertex &p_vertex) {
 		_menu_option(MODE_CREATE);
 	}
 
+	angle_lock_dots.clear();
 	hover_point = Vertex();
 	if (selected_point == p_vertex) {
 		selected_point = Vertex();

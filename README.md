@@ -24,6 +24,13 @@ for example `v4.8.stable.mono.nx4`. It is set by `build` in
 4. **C# GC race fix:** the editor no longer crashes with `Handle is not
    initialized` when the .NET garbage collector runs during an assembly reload
    ([godotengine/godot#83762](https://github.com/godotengine/godot/issues/83762)).
+5. **Line2D angle lock:** with *Use Angle Lock* enabled in the 2D editor's
+   snapping options, dots show where the point being moved or added has to be
+   for its segments to be at a multiple of the *Angle Lock Step* (45° by
+   default, saved per project): green for the segment from the previous point,
+   red for the next one, gold when one position is correct for both. Points are
+   never moved to the dots. The dot opacity is in the editor settings, under
+   *Editors > Polygon Editor*.
 
 The rest of this file is the upstream Godot Engine README.
 

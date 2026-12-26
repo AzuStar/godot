@@ -56,6 +56,14 @@ bool Line2DEditor::_is_line() const {
 	return true;
 }
 
+bool Line2DEditor::_is_loop() const {
+	return node->is_closed();
+}
+
+bool Line2DEditor::_supports_angle_lock() const {
+	return true;
+}
+
 Variant Line2DEditor::_get_polygon(int p_idx) const {
 	return _get_node()->get("points");
 }
