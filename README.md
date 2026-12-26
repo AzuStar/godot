@@ -8,7 +8,7 @@ GodotNx is NOXRAT's custom build of [Godot Engine](https://godotengine.org),
 based on Godot 4.8-stable. It focuses on C# workflows.
 
 The version ends in `nxN`, where `N` is the number of addons in the list below,
-for example `v4.8.stable.mono.nx4`. It is set by `build` in
+for example `v4.8.stable.mono.nx5`. It is set by `build` in
 [version.py](version.py). Addons on top of upstream:
 
 1. **C# sub-projects:** a Godot project can contain several `Godot.NET.Sdk`

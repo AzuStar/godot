@@ -8,5 +8,5 @@ module_config = ""
 website = "https://godotengine.org"
 docs = "4.8"
 # GodotNx fork version: "nx" + number of fork addons listed in README.md.
-# Used as the default build name, e.g. "4.8.stable.mono.nx4".
-build = "nx4"
+# Used as the default build name, e.g. "4.8.stable.mono.nx5".
+build = "nx5"
