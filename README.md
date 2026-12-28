@@ -43,6 +43,13 @@ the list than in the version.
   next one, gold when one position is correct for both. Points are never moved
   to the dots. The dot opacity is in the editor settings, under
   *Editors > Polygon Editor*. (`nx5`)
+- **Full version in exports:** export templates must come from the same GodotNx
+  version as the editor. They are read from
+  `export_templates/4.8.stable.mono.nx<feature>.<patch>`, and official templates
+  are no longer offered, because their C# interface is different. Exported
+  Android and iOS apps contain the full engine version and commit:
+  `org.godotengine.editor.version` in `AndroidManifest.xml` and
+  `GodotEngineVersion` in `Info.plist`. (`nx6.0`)
 
 ## Bugs fixed
 
