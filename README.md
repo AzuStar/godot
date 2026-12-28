@@ -68,3 +68,8 @@ the list than in the version.
   tooltips. Affects exported games too
   ([godotengine/godot#125072](https://github.com/godotengine/godot/issues/125072)).
   (`nx5.2`)
+- **Signal errors after C# hot reload:** property setters that connect a signal
+  no longer print `Signal is already connected` on every reload. Methods
+  connected in a constructor are no longer called once more after each reload.
+  Closing the editor after a failed reload no longer prints `Attempt to
+  disconnect a nonexistent connection`. (`nx6.1`)
