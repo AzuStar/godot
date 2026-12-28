@@ -49,7 +49,8 @@ the list than in the version.
   are no longer offered, because their C# interface is different. Exported
   Android and iOS apps contain the full engine version and commit:
   `org.godotengine.editor.version` in `AndroidManifest.xml` and
-  `GodotEngineVersion` in `Info.plist`. (`nx6.0`)
+  `GodotEngineVersion` in `Info.plist`. How to build the templates:
+  [misc/godotnx/README.md](misc/godotnx/README.md). (`nx6.0`)
 
 ## Bugs fixed
 
