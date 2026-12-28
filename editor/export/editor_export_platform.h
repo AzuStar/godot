@@ -197,6 +197,8 @@ protected:
 		return ret;
 	}
 
+	// Full version and commit of this editor, stored in exported apps to help with debugging.
+	static String get_engine_version_with_hash();
 	String get_official_debugsymbols_file_name(const String &p_template_file_name) const;
 	bool exists_export_template(const String &p_template_file_name, String *r_err) const;
 	String find_export_template(const String &p_template_file_name, String *r_err = nullptr) const;

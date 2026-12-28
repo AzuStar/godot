@@ -598,8 +598,15 @@ String EditorExportPlatform::get_official_debugsymbols_file_name(const String &p
 	return vformat("Godot_v%s-%s_debugsymbols_%s%s", GODOT_VERSION_NUMBER, GODOT_VERSION_STATUS, p_template_file_name, ".zip");
 }
 
+String EditorExportPlatform::get_engine_version_with_hash() {
+	const String hash = String(GODOT_VERSION_HASH).left(9);
+	return hash.is_empty() ? String(GODOT_VERSION_FULL_BUILD) : String(GODOT_VERSION_FULL_BUILD) + "." + hash;
+}
+
+// GodotNx: Templates are looked up by the full version, including the "nx" build name. Templates from another build
+// (e.g. official ones) can have a different C++/C# interface, which breaks the exported project.
 String EditorExportPlatform::find_export_template(const String &p_template_file_name, String *r_err) const {
-	String current_version = GODOT_VERSION_FULL_CONFIG;
+	String current_version = GODOT_VERSION_FULL_BUILD;
 	String template_path = EditorPaths::get_singleton()->get_export_templates_dir().path_join(current_version).path_join(p_template_file_name);
 
 	if (FileAccess::exists(template_path)) {
@@ -1172,7 +1179,7 @@ Dictionary EditorExportPlatform::get_internal_export_files(const Ref<EditorExpor
 						export_ok = true;
 					}
 				} else {
-					String current_version = GODOT_VERSION_FULL_CONFIG;
+					String current_version = GODOT_VERSION_FULL_BUILD;
 					String template_path = EditorPaths::get_singleton()->get_export_templates_dir().path_join(current_version);
 					if (p_debug && p_preset->has("custom_template/debug") && p_preset->get("custom_template/debug") != "") {
 						template_path = p_preset->get("custom_template/debug").operator String().get_base_dir();

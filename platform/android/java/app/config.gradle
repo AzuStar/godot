@@ -109,6 +109,9 @@ ext.generateGodotLibraryVersion = { List<String> requiredKeys ->
 
         List<String> lines = versionFile.readLines()
         for (String line in lines) {
+            if (!line.contains("=")) {
+                continue // Comment or empty line.
+            }
             String[] keyValue = line.split("=")
             String key = keyValue[0].trim()
             String value = keyValue[1].trim().replaceAll("\"", "")
@@ -176,7 +179,7 @@ ext.generateGodotLibraryVersion = { List<String> requiredKeys ->
 }
 
 ext.getGodotLibraryVersion = { ->
-    List<String> requiredKeys = ["major", "minor", "patch", "status", "module_config"]
+    List<String> requiredKeys = ["major", "minor", "patch", "status", "module_config", "build"]
     return generateGodotLibraryVersion(requiredKeys)
 }
 

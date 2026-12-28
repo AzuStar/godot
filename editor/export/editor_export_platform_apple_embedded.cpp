@@ -1907,6 +1907,7 @@ Error EditorExportPlatformAppleEmbedded::_export_project_helper(const Ref<Editor
 		Vector<String>(), // capabilities
 	};
 
+	config_data.plist_content += "<key>GodotEngineVersion</key>\n<string>" + get_engine_version_with_hash() + "</string>\n";
 	config_data.plist_content += p_preset->get("application/additional_plist_content").operator String() + "\n";
 
 	Vector<AppleEmbeddedExportAsset> assets;

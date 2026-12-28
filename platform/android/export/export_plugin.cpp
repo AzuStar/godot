@@ -969,7 +969,7 @@ void EditorExportPlatformAndroid::_get_manifest_info(const Ref<EditorExportPrese
 
 	MetadataInfo editor_version_metadata = {
 		"org.godotengine.editor.version",
-		String(GODOT_VERSION_FULL_CONFIG)
+		get_engine_version_with_hash()
 	};
 	r_metadata.append(editor_version_metadata);
 }
