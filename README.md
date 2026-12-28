@@ -12,12 +12,12 @@ For everything about Godot itself, see the
 
 ## Version
 
-The version ends in `nx<features>-<bugfixes>`, for example
-`v4.8.stable.mono.nx5-2`. It is set by `build` in [version.py](version.py).
+The version ends in `nx<feature>.<patch>`, for example
+`v4.8.stable.mono.nx5.2`. It is set by `build` in [version.py](version.py).
 
 - **New feature:** raise the first number and reset the second to 0
-  (`nx5-2` → `nx6-0`).
-- **Bug fixed:** raise the second number (`nx5-2` → `nx5-3`).
+  (`nx5.2` → `nx6.0`).
+- **Bug fixed:** raise the second number (`nx5.2` → `nx5.3`).
 
 Each entry below ends with the version that first included it. Numbering started
 at `nx4`, which counted a bug fix as a feature, so there is one feature less in
@@ -54,9 +54,9 @@ the list than in the version.
 - **Deleting a selected node:** the editor no longer crashes when a script
   deletes a node that is selected in the scene tree
   ([godotengine/godot#126918](https://github.com/godotengine/godot/issues/126918)).
-  (`nx5-1`)
+  (`nx5.1`)
 - **Mobile glow in small viewports:** glow no longer prints errors every frame
   and loses part of its effect in viewports smaller than 64 px, such as
   tooltips. Affects exported games too
   ([godotengine/godot#125072](https://github.com/godotengine/godot/issues/125072)).
-  (`nx5-2`)
+  (`nx5.2`)
