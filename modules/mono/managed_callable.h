@@ -45,8 +45,10 @@ class ManagedCallable : public CallableCustom {
 	GCHandleIntPtr delegate_handle;
 	void *trampoline = nullptr;
 	ObjectID object_id;
+	mutable SafeNumeric<uint32_t> cached_hash; // 0 if not calculated yet.
 
 #ifdef GD_MONO_HOT_RELOAD
+	uint32_t reload_count = 0;
 	SelfList<ManagedCallable> self_instance = this;
 	static SelfList<ManagedCallable>::List instances;
 	static RBMap<ManagedCallable *, Array> instances_pending_reload;
@@ -60,6 +62,9 @@ public:
 	CompareLessFunc get_compare_less_func() const override;
 	ObjectID get_object() const override;
 	int get_argument_count(bool &r_is_valid) const override;
+#ifdef GD_MONO_HOT_RELOAD
+	uint32_t get_reload_count() const override { return reload_count; }
+#endif
 	void call(const Variant **p_arguments, int p_argcount, Variant &r_return_value, Callable::CallError &r_call_error) const override;
 
 	_FORCE_INLINE_ GCHandleIntPtr get_delegate() const { return delegate_handle; }

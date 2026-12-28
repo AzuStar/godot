@@ -63,10 +63,25 @@ bool ManagedCallable::compare_less(const CallableCustom *p_a, const CallableCust
 }
 
 uint32_t ManagedCallable::hash() const {
+	// Callables are the keys of signal connections, so the hash must never change. It's calculated only once because
+	// the delegate is released when assemblies are unloaded, and it isn't restored if the reload fails. The connections
+	// must still be found then, e.g. to remove them when the target object is freed.
+	uint32_t hash = cached_hash.get();
+	if (hash != 0) {
+		return hash;
+	}
+
 	// The instance ID of the target object remains the same when assemblies are reloaded, unlike the identity
 	// of the managed objects. The managed hash doesn't depend on the identity of the target for the same reason.
 	uint32_t delegate_hash = delegate_handle.value != nullptr ? GDMonoCache::managed_callbacks.DelegateUtils_DelegateHash(delegate_handle) : 0;
-	return hash_murmur3_one_64((uint64_t)object_id, delegate_hash);
+	hash = hash_murmur3_one_64((uint64_t)object_id, delegate_hash);
+	if (hash == 0) {
+		hash = 1;
+	}
+	if (delegate_handle.value != nullptr) {
+		cached_hash.set(hash);
+	}
+	return hash;
 }
 
 String ManagedCallable::get_as_text() const {

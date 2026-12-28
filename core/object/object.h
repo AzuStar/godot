@@ -415,6 +415,9 @@ private:
 			int reference_count = 0;
 			Connection conn;
 			List<Connection>::Element *cE = nullptr;
+#ifdef TOOLS_ENABLED
+			uint32_t reload_count = 0;
+#endif
 		};
 
 		MethodInfo user;

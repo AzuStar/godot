@@ -1582,6 +1582,13 @@ void Object::get_signals_connected_to_this(List<Connection> *p_connections) cons
 	}
 }
 
+#ifdef TOOLS_ENABLED
+static uint32_t _get_callable_reload_count(const Callable &p_callable) {
+	const Callable *base = p_callable.get_base_comparator();
+	return base->is_custom() ? base->get_custom()->get_reload_count() : 0;
+}
+#endif
+
 Error Object::connect(const StringName &p_signal, const Callable &p_callable, uint32_t p_flags) {
 	ERR_FAIL_COND_V_MSG(p_callable.is_null(), ERR_INVALID_PARAMETER, vformat("Cannot connect to '%s': the provided callable is null.", p_signal));
 	Object *target_object = p_callable.get_object();
@@ -1627,6 +1634,17 @@ Error Object::connect(const StringName &p_signal, const Callable &p_callable, ui
 			s->slot_map[*p_callable.get_base_comparator()].reference_count++;
 			return OK;
 		} else {
+#ifdef TOOLS_ENABLED
+			// Connections are kept when scripts are hot reloaded, but the scripts may then run the code that made them
+			// again. E.g. C# property setters are called to restore the state of the instances. The first such call
+			// takes over the connection that was kept, any further call is an actual duplicate.
+			SignalData::Slot &existing_slot = s->slot_map[*p_callable.get_base_comparator()];
+			const uint32_t reload_count = _get_callable_reload_count(existing_slot.conn.callable);
+			if (existing_slot.reload_count != reload_count && existing_slot.conn.flags == p_flags) {
+				existing_slot.reload_count = reload_count;
+				return OK;
+			}
+#endif
 			ERR_FAIL_V_MSG(ERR_INVALID_PARAMETER, vformat("Signal '%s' is already connected to given callable '%s' in that object.", p_signal, p_callable));
 		}
 	}
@@ -1644,6 +1662,9 @@ Error Object::connect(const StringName &p_signal, const Callable &p_callable, ui
 	if (p_flags & CONNECT_REFERENCE_COUNTED) {
 		slot.reference_count = 1;
 	}
+#ifdef TOOLS_ENABLED
+	slot.reload_count = _get_callable_reload_count(p_callable);
+#endif
 
 	//use callable version as key, so binds can be ignored
 	s->slot_map[*p_callable.get_base_comparator()] = slot;

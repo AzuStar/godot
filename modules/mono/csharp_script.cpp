@@ -642,6 +642,38 @@ void CSharpLanguage::reload_assemblies() {
 	}
 }
 
+// The constructors of the reloaded instances run before the delegates of the existing connections are restored.
+// Therefore, a constructor that connects a signal which is still connected adds a second connection, equal to the
+// restored one. Equal connections can't exist otherwise, so keep only one of them.
+static void _remove_duplicate_connections(const HashSet<ObjectID> &p_targets) {
+	for (const ObjectID &target_id : p_targets) {
+		Object *target = ObjectDB::get_instance(target_id);
+		if (!target) {
+			continue;
+		}
+
+		List<Object::Connection> connections;
+		target->get_signals_connected_to_this(&connections);
+
+		HashMap<Callable, LocalVector<Signal>> connected_signals;
+		for (const Object::Connection &connection : connections) {
+			const Callable &callable = *connection.callable.get_base_comparator();
+			if (!callable.is_custom() || callable.get_custom()->get_compare_equal_func() != ManagedCallable::compare_equal_func_ptr ||
+					static_cast<ManagedCallable *>(callable.get_custom())->get_delegate().value == nullptr ||
+					(connection.flags & Object::CONNECT_REFERENCE_COUNTED)) {
+				continue;
+			}
+
+			LocalVector<Signal> &signals = connected_signals[callable];
+			if (signals.has(connection.signal)) {
+				connection.signal.get_object()->disconnect(connection.signal.get_name(), connection.callable);
+			} else {
+				signals.push_back(connection.signal);
+			}
+		}
+	}
+}
+
 CSharpLanguage::ReloadAssembliesResult CSharpLanguage::_reload_assemblies(bool p_is_partial) {
 	print_verbose(p_is_partial ? ".NET: Reloading changed assemblies..." : ".NET: Reloading assemblies...");
 
@@ -993,6 +1025,7 @@ CSharpLanguage::ReloadAssembliesResult CSharpLanguage::_reload_assemblies(bool p
 
 	// Deserialize managed callables.
 	// This is done before reloading script's internal state, so potential callables invoked in properties work.
+	HashSet<ObjectID> restored_callable_targets;
 	{
 		MutexLock lock(ManagedCallable::instances_mutex);
 
@@ -1008,6 +1041,8 @@ CSharpLanguage::ReloadAssembliesResult CSharpLanguage::_reload_assemblies(bool p
 			if (success) {
 				ERR_CONTINUE(delegate.value == nullptr);
 				managed_callable->delegate_handle = delegate;
+				managed_callable->reload_count++;
+				restored_callable_targets.insert(managed_callable->get_object());
 			} else if (OS::get_singleton()->is_stdout_verbose()) {
 				OS::get_singleton()->print("Failed to deserialize delegate\n");
 			}
@@ -1015,6 +1050,8 @@ CSharpLanguage::ReloadAssembliesResult CSharpLanguage::_reload_assemblies(bool p
 
 		ManagedCallable::instances_pending_reload.clear();
 	}
+
+	_remove_duplicate_connections(restored_callable_targets);
 
 	for (Ref<CSharpScript> &scr : to_reload_state) {
 		for (const ObjectID &obj_id : scr->pending_reload_instances) {

@@ -164,6 +164,10 @@ public:
 	virtual int get_bound_arguments_count() const;
 	virtual void get_bound_arguments(Vector<Variant> &r_arguments) const;
 	virtual int get_unbound_arguments_count() const;
+#ifdef TOOLS_ENABLED
+	// How many times a script hot reload has restored this callable, see `Object::connect`.
+	virtual uint32_t get_reload_count() const { return 0; }
+#endif
 
 	CallableCustom();
 	virtual ~CallableCustom() {}
