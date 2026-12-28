@@ -9,7 +9,9 @@ Minimum after C++ edits:
 
 After every finished task (GodotNx fork rule):
 - Commit the task, then bump the fork version in its own commit.
-- Fork version = `build` in `version.py`, `nx<N>`, N = number of addons in the numbered README.md list. New addon: add it to that list and raise N. Result: `v4.8.stable.mono.nx4`.
+- Fork version = `build` in `version.py`, `nx<features>-<bugfixes>`, result `v4.8.stable.mono.nx5-2`.
+- New feature: raise the first number, reset the second to 0 (`nx5-2` -> `nx6-0`). Bug fixed: raise the second number (`nx5-2` -> `nx5-3`).
+- Add the change to "Features" or "Bugs fixed" in `README.md`, ending with the version that first includes it.
 - Keep `status`/`module_config` untouched: they are part of `GODOT_VERSION_FULL_CONFIG` (export template folder, NuGet version).
 
 When API exposed to scripts changes:
