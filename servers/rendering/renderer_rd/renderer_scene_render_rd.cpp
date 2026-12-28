@@ -577,7 +577,14 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 		RD::get_singleton()->draw_command_end_label();
 	}
 
-	if (can_use_effects && p_render_data->environment.is_valid() && environment_get_glow_enabled(p_render_data->environment)) {
+	bool use_glow = can_use_effects && p_render_data->environment.is_valid() && environment_get_glow_enabled(p_render_data->environment);
+	if (use_glow) {
+		// 3D scaling can make the blur textures too small for glow, even if the target size is large enough.
+		const Size2i blur_size = RSE::scaling_3d_mode_type(scale_mode) == RSE::VIEWPORT_SCALING_3D_TYPE_TEMPORAL ? target_size : rb->get_internal_size();
+		use_glow = MIN(blur_size.x, blur_size.y) >= 2 && (can_use_storage || MAX(blur_size.x, blur_size.y) >= 8);
+	}
+
+	if (use_glow) {
 		RENDER_TIMESTAMP("Glow");
 
 		rb->allocate_blur_textures();
@@ -595,7 +602,8 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 			}
 		}
 
-		max_glow_index = MIN(max_glow_index, mipmaps - 1);
+		// The raster path starts at the second mipmap of RB_TEX_BLUR_1, so it can fit one level less.
+		max_glow_index = MIN(max_glow_index, can_use_storage ? mipmaps - 1 : mipmaps - 2);
 
 		float luminance_multiplier = rb->get_luminance_multiplier();
 		if (can_use_storage) {
@@ -688,7 +696,7 @@ void RendererSceneRenderRD::_render_buffers_post_process_and_tonemap(const Rende
 			tonemap.exposure_texture = texture_storage->texture_rd_get_default(RendererRD::TextureStorage::DEFAULT_RD_TEXTURE_WHITE);
 		}
 
-		if (can_use_effects && p_render_data->environment.is_valid() && environment_get_glow_enabled(p_render_data->environment)) {
+		if (use_glow) {
 			tonemap.use_glow = true;
 			tonemap.glow_mode = environment_get_glow_blend_mode(p_render_data->environment);
 			tonemap.glow_intensity = tonemap.glow_mode == RSE::ENV_GLOW_BLEND_MODE_MIX ? environment_get_glow_mix(p_render_data->environment) : environment_get_glow_intensity(p_render_data->environment);
